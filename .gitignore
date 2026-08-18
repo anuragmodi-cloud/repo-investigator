@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.DS_Store
+
+# Cloned third-party repositories, their analyses, and the local registry
+# (contains user-specific absolute paths) — not ours to redistribute.
+data/

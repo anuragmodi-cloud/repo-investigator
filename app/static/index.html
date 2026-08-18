@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Repo Investigator</title>
+<link rel="stylesheet" href="/static/styles.css?v=iter4c" />
+</head>
+<body>
+<div class="app-shell">
+
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark">RI</span>
+      <span class="brand-name">Repo Investigator</span>
+    </div>
+
+    <div class="repo-switcher">
+      <div class="repo-switcher-label">Repository</div>
+      <div id="repo-list" class="repo-list"></div>
+      <button class="repo-add-btn" id="repo-add-btn">+ Add repository</button>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-item nav-item--top is-active" data-view="overview" data-nav="overview">Overview</button>
+
+      <div class="nav-group">
+        <div class="nav-group-title">System</div>
+        <button class="nav-item" data-view="system-map" data-nav="system-map">System Map</button>
+        <button class="nav-item" data-view="services" data-nav="services">Services</button>
+        <div class="nav-item nav-item--disabled">Components <span class="soon">Coming next</span></div>
+        <div class="nav-item nav-item--disabled">Databases <span class="soon">Coming next</span></div>
+        <button class="nav-item" data-view="external" data-nav="external">External Services</button>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-title">Interactions</div>
+        <button class="nav-item" data-view="apis" data-nav="apis">APIs</button>
+        <button class="nav-item" data-view="dataflow" data-nav="dataflow">Data Flow</button>
+        <div class="nav-item nav-item--disabled">Events / Queues <span class="soon">Coming next</span></div>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-title">Investigation</div>
+        <button class="nav-item" data-view="findings" data-nav="findings">Findings</button>
+        <div class="nav-item nav-item--disabled">Evidence <span class="soon">Coming next</span></div>
+        <button class="nav-item" data-view="unknowns" data-nav="unknowns">Unknowns</button>
+        <button class="nav-item" data-view="files" data-nav="files">Files</button>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-title">Configuration</div>
+        <button class="nav-item" data-view="configuration" data-nav="configuration">Configuration</button>
+        <div class="nav-item nav-item--disabled">Infrastructure <span class="soon">Coming next</span></div>
+      </div>
+    </nav>
+  </aside>
+
+  <div class="main-column">
+
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="topbar-title" id="repo-name">Repo Investigator</div>
+        <div class="topbar-meta" id="repo-path"></div>
+      </div>
+      <div class="topbar-right">
+        <span class="status-badge status-badge--readonly">Read-only analysis</span>
+        <span class="status-badge" id="status-badge">Loading…</span>
+        <span class="topbar-meta" id="analysis-timestamp"></span>
+      </div>
+    </header>
+
+    <div class="view-body" id="app-root">
+
+      <!-- ============ OVERVIEW ============ -->
+      <section class="view" id="view-overview">
+
+        <div class="system-summary" id="system-summary"></div>
+
+        <div class="hero-section">
+          <div class="hero-header">
+            <h1>How This System Works</h1>
+            <span class="hero-caption">Logical architecture — services, databases, and external systems this repository's evidence connects. Hover to trace a relationship, click for detail.</span>
+          </div>
+          <div class="map-toolbar">
+            <div class="map-legend" id="hero-legend"></div>
+          </div>
+          <div class="map-canvas-wrap map-canvas-wrap--hero">
+            <div class="map-empty" id="hero-empty" hidden>No logical architecture could be derived from this analysis.</div>
+            <svg id="hero-svg" class="map-svg"></svg>
+          </div>
+        </div>
+
+        <div class="section">
+          <h2>A Typical Data Journey</h2>
+          <p class="section-subtitle" id="journey-subtitle"></p>
+          <div class="panel pipeline-panel" id="journey-panel"></div>
+        </div>
+
+        <div class="section">
+          <h2>Security Posture</h2>
+          <div class="posture-compact" id="posture-compact"></div>
+        </div>
+
+        <div class="section section--muted">
+          <h2>System Inventory</h2>
+          <div class="summary-cards summary-cards--secondary" id="summary-cards"></div>
+        </div>
+
+        <div class="section section--muted">
+          <h2>Technical Details</h2>
+          <div class="tech-grid" id="tech-grid"></div>
+        </div>
+
+      </section>
+
+      <!-- ============ SYSTEM MAP (implementation-level graph) ============ -->
+      <section class="view" id="view-system-map" hidden>
+        <div class="page-header">
+          <h1>System Map</h1>
+          <p class="page-subtitle">Full request/response and pipeline graph, generated from flow_graph. Click a node or relationship to inspect its evidence.</p>
+        </div>
+        <div class="map-toolbar">
+          <div class="map-legend" id="map-legend"></div>
+        </div>
+        <div class="map-canvas-wrap">
+          <div class="map-empty" id="map-empty" hidden>No flow graph was produced for this analysis.</div>
+          <svg id="map-svg" class="map-svg"></svg>
+        </div>
+      </section>
+
+      <!-- ============ DATA FLOW (system-level pipeline view) ============ -->
+      <section class="view" id="view-dataflow" hidden>
+        <div class="page-header">
+          <h1>Data Flow</h1>
+          <p class="page-subtitle">Where does data come from, what happens to it, and where does it end up?</p>
+        </div>
+
+        <div class="section" style="margin-top:0">
+          <h2>The Journey</h2>
+          <div class="panel pipeline-panel" id="dataflow-journey-panel"></div>
+        </div>
+
+        <div class="section">
+          <h2>System-Level Graph</h2>
+          <p class="section-subtitle">Same journey, shown as a graph — service, database and external-service steps only.</p>
+          <div class="map-toolbar">
+            <div class="map-legend" id="dataflow-legend"></div>
+          </div>
+          <div class="map-canvas-wrap">
+            <div class="map-empty" id="dataflow-empty" hidden>No system-level data flow could be derived from this analysis.</div>
+            <svg id="dataflow-svg" class="map-svg"></svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SERVICES ============ -->
+      <section class="view" id="view-services" hidden>
+        <div class="page-header">
+          <h1>Services</h1>
+          <p class="page-subtitle">Logical components identified in the repository. In a monolith, these are internal areas of the codebase, not independently deployed services.</p>
+        </div>
+        <input type="text" class="filter-input" id="services-filter" placeholder="Filter services…" />
+        <div id="services-list" class="services-list"></div>
+      </section>
+
+      <!-- ============ APIs ============ -->
+      <section class="view" id="view-apis" hidden>
+        <div class="page-header">
+          <h1>APIs</h1>
+          <p class="page-subtitle">What happens when each endpoint is called.</p>
+        </div>
+        <input type="text" class="filter-input" id="apis-filter" placeholder="Filter APIs…" />
+        <div id="apis-list" class="apis-list"></div>
+      </section>
+
+      <!-- ============ EXTERNAL SERVICES ============ -->
+      <section class="view" id="view-external" hidden>
+        <div class="page-header">
+          <h1>External Systems</h1>
+          <p class="page-subtitle">Systems outside this repository that it depends on.</p>
+        </div>
+        <div id="external-list" class="services-list"></div>
+      </section>
+
+      <!-- ============ CONFIGURATION ============ -->
+      <section class="view" id="view-configuration" hidden>
+        <div class="page-header">
+          <h1>Configuration</h1>
+          <p class="page-subtitle">Configuration-shaped names mentioned in the analysis evidence. Values are never shown — only names and where they were mentioned.</p>
+        </div>
+        <div id="configuration-list" class="config-list"></div>
+      </section>
+
+      <!-- ============ FINDINGS (security + reliability) ============ -->
+      <section class="view" id="view-findings" hidden>
+        <div class="page-header">
+          <h1>Findings</h1>
+          <p class="page-subtitle">Security and reliability observations, grouped by severity. Evidence level shows how strongly each finding is supported.</p>
+        </div>
+        <div class="section" style="margin-top:0">
+          <h2>Security</h2>
+          <div id="security-findings-grouped"></div>
+        </div>
+        <div class="section">
+          <h2>Reliability</h2>
+          <div id="reliability-findings-grouped"></div>
+        </div>
+        <div class="section">
+          <h2>Authentication &amp; Authorization</h2>
+          <div class="authz-grid" id="authz-grid"></div>
+        </div>
+      </section>
+
+      <!-- ============ UNKNOWNS ============ -->
+      <section class="view" id="view-unknowns" hidden>
+        <div class="page-header">
+          <h1>Unknowns &amp; Analysis Boundaries</h1>
+          <p class="page-subtitle">What this repository analysis could not establish. This reflects the limits of static repository analysis, not a defect.</p>
+        </div>
+        <div id="unknowns-list" class="unknowns-list"></div>
+      </section>
+
+      <!-- ============ FILES EXAMINED ============ -->
+      <section class="view" id="view-files" hidden>
+        <div class="page-header">
+          <h1>Files Examined</h1>
+          <p class="page-subtitle">Every Read/Glob/Grep call the investigator made inside the analyzed repository, recorded directly from its tool-call log.</p>
+        </div>
+        <div id="files-list" class="files-list"></div>
+      </section>
+
+    </div>
+  </div>
+
+  <aside class="inspector" id="inspector" hidden>
+    <div class="inspector-header">
+      <span class="inspector-kicker" id="inspector-kicker">Details</span>
+      <button class="inspector-close" id="inspector-close" aria-label="Close">&times;</button>
+    </div>
+    <div class="inspector-body" id="inspector-body"></div>
+  </aside>
+
+  <div class="modal-overlay" id="add-repo-overlay" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <span>Add Repository</span>
+        <button class="inspector-close" id="add-repo-close" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="section-subtitle" style="margin-top:0">Public GitHub repositories are currently supported.</p>
+        <input type="text" class="filter-input" id="add-repo-url" placeholder="https://github.com/org/repository" style="max-width:100%" />
+        <div id="add-repo-error" class="add-repo-error" hidden></div>
+        <button class="posture-link" id="add-repo-submit" style="margin-top:10px">Add and analyze →</button>
+        <div id="add-repo-progress" class="add-repo-progress" hidden></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script src="/static/model.js?v=iter4c"></script>
+<script src="/static/app.js?v=iter4c"></script>
+</body>
+</html>

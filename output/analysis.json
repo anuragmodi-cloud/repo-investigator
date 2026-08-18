@@ -1,0 +1,2735 @@
+{
+  "repository": {
+    "summary": "cyber-incident-intel is a Python/FastAPI cyber incident intelligence platform. It runs a four-stage background pipeline (crawl -> LLM extraction -> incident grouping -> CVE enrichment) against public security news sources, stores results in PostgreSQL, and exposes a read-only REST API for downstream consumers to query documents, incidents, sources, and pipeline run history.",
+    "evidence_level": "DIRECT",
+    "evidence": [
+      {
+        "file": "src/main.py",
+        "line_start": 1,
+        "line_end": 19,
+        "explanation": "FastAPI application titled 'Cyber Incident Intelligence Platform' with five route groups registered under /api/v1"
+      },
+      {
+        "file": "pyproject.toml",
+        "line_start": 1,
+        "line_end": 4,
+        "explanation": "Project name, version, and description confirm it is an AI-powered cyber incident intelligence platform"
+      }
+    ],
+    "reasoning": "Directly observed in src/main.py (route registration, app title) and pyproject.toml (project metadata)."
+  },
+  "architecture": {
+    "summary": "Layered pipeline + REST API architecture. A background scheduler (scripts/run_pipeline.py + src/scheduler/orchestrator.py) runs four sequential stages: (1) Crawl - RSS and web crawlers fetch articles from seeded sources; (2) Extraction - deterministic keyword matching followed by an Anthropic Claude LLM call produces structured ExtractedFields rows; (3) Grouping - a deterministic window-based algorithm merges extracted documents with matching victim+type+date into IncidentCandidate rows; (4) Enrichment - CVE identifiers are looked up against CIRCL, FIRST EPSS, and defend.network and stored in Vulnerability rows. All data persists in PostgreSQL. A separate FastAPI process serves a read-only HTTP API (GET only) over the same database. There is no message queue or task queue; the pipeline is driven by a simple asyncio loop with a PostgreSQL advisory lock for single-process safety.",
+    "evidence_level": "DIRECT",
+    "evidence": [
+      {
+        "file": "src/scheduler/orchestrator.py",
+        "line_start": 47,
+        "line_end": 57,
+        "explanation": "run_pipeline_once calls _run_crawl_stage, _run_extraction_stage, _run_grouping_stage, _run_enrichment_stage in sequence"
+      },
+      {
+        "file": "src/main.py",
+        "line_start": 6,
+        "line_end": 19,
+        "explanation": "FastAPI app registers five read-only route groups serving the API layer, independent of the pipeline"
+      },
+      {
+        "file": "src/scheduler/orchestrator.py",
+        "line_start": 40,
+        "line_end": 46,
+        "explanation": "PostgreSQL advisory lock (pg_try_advisory_lock) guards the pipeline against concurrent invocations"
+      }
+    ],
+    "reasoning": "Directly observed: the pipeline stages are called sequentially in orchestrator.py, the FastAPI app is assembled in main.py, and the advisory lock pattern is directly in the source."
+  },
+  "languages": [
+    {
+      "name": "Python",
+      "description": "Primary and only implementation language. Uses Python 3.11+ features including union type syntax (X | Y), match statements, and modern dataclasses/pydantic.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 6,
+          "line_end": 6,
+          "explanation": "requires-python = '>=3.11' establishes the minimum Python version"
+        },
+        {
+          "file": "src/main.py",
+          "line_start": 1,
+          "line_end": 5,
+          "explanation": "FastAPI imports and app creation are Python code"
+        },
+        {
+          "file": ".venv/pyvenv.cfg",
+          "line_start": null,
+          "line_end": null,
+          "explanation": "Virtual environment using Python 3.13 is present in the repository"
+        }
+      ],
+      "reasoning": "Directly observed: all source files are .py, pyproject.toml declares Python requirement, and the .venv uses Python 3.13."
+    }
+  ],
+  "frameworks": [
+    {
+      "name": "FastAPI",
+      "description": "Async HTTP framework serving the REST API layer. All five route groups are FastAPI routers mounted under /api/v1.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/main.py",
+          "line_start": 1,
+          "line_end": 6,
+          "explanation": "from fastapi import FastAPI; app = FastAPI(title='Cyber Incident Intelligence Platform', version='0.1.0')"
+        },
+        {
+          "file": "pyproject.toml",
+          "line_start": 7,
+          "line_end": 7,
+          "explanation": "fastapi>=0.115 listed as a runtime dependency"
+        }
+      ],
+      "reasoning": "Directly observed: FastAPI is imported and used to create the application instance in src/main.py."
+    },
+    {
+      "name": "SQLAlchemy 2.0 (async)",
+      "description": "ORM and query layer for PostgreSQL. Uses async_sessionmaker, create_async_engine, and Mapped columns throughout.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/database/engine.py",
+          "line_start": 1,
+          "line_end": 6,
+          "explanation": "create_async_engine and async_sessionmaker are used to build the DB engine from settings.database_url"
+        },
+        {
+          "file": "pyproject.toml",
+          "line_start": 9,
+          "line_end": 9,
+          "explanation": "sqlalchemy[asyncio]>=2.0 is a declared runtime dependency"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "Pydantic v2",
+      "description": "Request/response schema validation and settings management. Used for all API output schemas and the Settings class.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/api/schemas/common.py",
+          "line_start": 1,
+          "line_end": 7,
+          "explanation": "Pydantic BaseModel and Generic used for the Envelope response schema"
+        },
+        {
+          "file": "src/config.py",
+          "line_start": 1,
+          "line_end": 2,
+          "explanation": "pydantic_settings.BaseSettings used for the Settings configuration class"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "Alembic",
+      "description": "Database migration tool, declared as a dependency. No migration files are present in the repository, suggesting migrations have not yet been generated.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 11,
+          "line_end": 11,
+          "explanation": "alembic>=1.13 listed as a runtime dependency"
+        }
+      ],
+      "reasoning": "Directly observed in pyproject.toml. No alembic/ directory was found, so migration scripts are UNKNOWN."
+    },
+    {
+      "name": "Uvicorn",
+      "description": "ASGI server for running the FastAPI application.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 8,
+          "line_end": 8,
+          "explanation": "uvicorn[standard]>=0.30 listed as a runtime dependency"
+        }
+      ],
+      "reasoning": "Directly observed in pyproject.toml."
+    },
+    {
+      "name": "Anthropic Python SDK",
+      "description": "Used to call Anthropic's Claude API for structured LLM-based incident field extraction from news article text.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/llm/client.py",
+          "line_start": 5,
+          "line_end": 6,
+          "explanation": "import anthropic; _client = anthropic.Anthropic(api_key=settings.anthropic_api_key)"
+        },
+        {
+          "file": "pyproject.toml",
+          "line_start": 18,
+          "line_end": 18,
+          "explanation": "anthropic>=0.34 listed as a runtime dependency"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "trafilatura",
+      "description": "Web article content extractor. Used to extract clean text and publication date metadata from raw HTML fetched during crawling.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/crawler/common.py",
+          "line_start": 7,
+          "line_end": 43,
+          "explanation": "import trafilatura; trafilatura.extract() called with output_format='json' and with_metadata=True"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "feedparser",
+      "description": "RSS/Atom feed parser. Used by the RSS crawler to parse feed entries from rss_feed-type sources.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/crawler/rss_crawler.py",
+          "line_start": 9,
+          "line_end": 50,
+          "explanation": "import feedparser; feedparser.parse(source.feed_url) used to retrieve and iterate feed entries"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "httpx",
+      "description": "Async HTTP client used for fetching articles, checking robots.txt, and calling external enrichment APIs.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/crawler/common.py",
+          "line_start": 5,
+          "line_end": 87,
+          "explanation": "httpx.AsyncClient used in fetch_and_store to GET article URLs"
+        },
+        {
+          "file": "src/enrichment/circl_client.py",
+          "line_start": 1,
+          "line_end": 5,
+          "explanation": "httpx.AsyncClient used in fetch_cve to call CIRCL API"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "BeautifulSoup4",
+      "description": "HTML parser used by the web crawler to extract article links from index pages using CSS selectors.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/crawler/web_crawler.py",
+          "line_start": 5,
+          "line_end": 61,
+          "explanation": "from bs4 import BeautifulSoup; BeautifulSoup(index_response.text, 'html.parser') used to parse index pages and extract article links"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "croniter",
+      "description": "Cron expression evaluator. Used by the scheduler to determine whether a source is due to be crawled based on its schedule_cron config.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/scheduler/scheduling.py",
+          "line_start": 1,
+          "line_end": 23,
+          "explanation": "from croniter import croniter; croniter(schedule_cron, last_crawled_at).get_next(datetime) is the due-check mechanism"
+        },
+        {
+          "file": "pyproject.toml",
+          "line_start": 21,
+          "line_end": 21,
+          "explanation": "croniter>=2.0 listed as a runtime dependency"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "pytest / pytest-asyncio",
+      "description": "Testing framework. Unit and integration tests are organized under tests/unit/ and tests/integration/.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 25,
+          "line_end": 27,
+          "explanation": "pytest>=8.0 and pytest-asyncio>=0.23 listed as dev dependencies; asyncio_mode='auto' configured"
+        },
+        {
+          "file": "tests/conftest.py",
+          "line_start": 1,
+          "line_end": 44,
+          "explanation": "pytest_asyncio fixtures and a real test PostgreSQL database setup"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    }
+  ],
+  "entry_points": [
+    {
+      "name": "FastAPI HTTP Server (uvicorn)",
+      "description": "The main API process, run via uvicorn src.main:app. Serves the REST API on all five route groups. CORS is configured to allow only http://localhost:5173 (a Vite dev server origin) with GET-only methods.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/main.py",
+          "line_start": 1,
+          "line_end": 19,
+          "explanation": "app = FastAPI(...); CORS middleware and route registration in main.py define the HTTP server entry point"
+        },
+        {
+          "file": "src/main.py",
+          "line_start": 8,
+          "line_end": 13,
+          "explanation": "CORSMiddleware restricts origins to http://localhost:5173 and methods to GET only"
+        }
+      ],
+      "reasoning": "Directly observed in src/main.py."
+    },
+    {
+      "name": "Pipeline Runner (scripts/run_pipeline.py)",
+      "description": "Command-line entry point for the background pipeline. Accepts --loop (default, continuous with configurable sleep interval) or --once (single-pass) modes. The loop catches top-level exceptions and continues, while per-item failures are isolated inside the orchestrator.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "scripts/run_pipeline.py",
+          "line_start": 1,
+          "line_end": 73,
+          "explanation": "Main script for running the pipeline. --loop calls run_pipeline_once in a loop; --once calls it once. Advisory-locked inside orchestrator."
+        },
+        {
+          "file": "src/scheduler/orchestrator.py",
+          "line_start": 24,
+          "line_end": 59,
+          "explanation": "run_pipeline_once is the orchestrator function called by the runner. Guards with pg_try_advisory_lock."
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "Source Seeder (scripts/seed_sources.py)",
+      "description": "One-time setup script that upserts the five hardcoded news sources (BleepingComputer, The Record, DataBreaches.net, Hackmageddon, ET CISO) into the sources table.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "scripts/seed_sources.py",
+          "line_start": 1,
+          "line_end": 46,
+          "explanation": "Iterates SOURCES list from seed_data.py and upserts each into the database"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    }
+  ],
+  "apis": [
+    {
+      "method": "GET",
+      "path": "/api/v1/health",
+      "handler": "src/api/routes/health.py:health",
+      "description": "Health check endpoint. Executes SELECT 1 against the database and returns {status: ok, database: ok} on success. Used to confirm both the API process and database connection are alive.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/api/routes/health.py",
+          "line_start": 10,
+          "line_end": 13,
+          "explanation": "@router.get('/health') with an async DB session dependency; runs SELECT 1 and returns a dict"
+        },
+        {
+          "file": "src/main.py",
+          "line_start": 15,
+          "line_end": 15,
+          "explanation": "app.include_router(health.router, prefix='/api/v1') mounts the health router"
+        }
+      ],
+      "reasoning": "Route decorator and implementation are directly observed in source.",
+      "flow_node_ids": [
+        "health_request",
+        "health_route",
+        "health_db_check",
+        "health_response"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/documents",
+      "handler": "src/api/routes/documents.py:list_documents",
+      "description": "Lists raw crawled documents with optional filters: source_id (exact), q (ilike title search), company (ilike ExtractedFields.victim_name search), date_from/date_to (published_at range). Paginated via limit/offset. Returns Envelope[list[RawDocumentOut]] including nested ExtractedFieldsOut.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/api/routes/documents.py",
+          "line_start": 18,
+          "line_end": 55,
+          "explanation": "@router.get('') on the /documents prefix; builds SQLAlchemy select with optional filters, executes count query and data query, returns Envelope"
+        },
+        {
+          "file": "src/main.py",
+          "line_start": 16,
+          "line_end": 16,
+          "explanation": "app.include_router(documents.router, prefix='/api/v1') mounts documents at /api/v1/documents"
+        }
+      ],
+      "reasoning": "Route decorator, query logic, and mounting are all directly observed in source.",
+      "flow_node_ids": [
+        "docs_list_request",
+        "docs_list_route",
+        "docs_list_query",
+        "docs_list_db",
+        "docs_list_response"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/documents/{document_id}",
+      "handler": "src/api/routes/documents.py:get_document",
+      "description": "Retrieves a single raw document by UUID, including its extracted_fields. Returns 404 if not found. Returns Envelope[RawDocumentOut].",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/api/routes/documents.py",
+          "line_start": 58,
+          "line_end": 64,
+          "explanation": "@router.get('/{document_id}'); queries RawDocument by id, loads extracted_fields via selectinload, raises HTTPException 404 if missing"
+        }
+      ],
+      "reasoning": "Directly observed in source.",
+      "flow_node_ids": [
+        "doc_get_request",
+        "doc_get_route",
+        "doc_get_query",
+        "doc_get_db",
+        "doc_get_response"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sources",
+      "handler": "src/api/routes/sources.py:list_sources",
+      "description": "Lists all Source records ordered by name. No pagination, no filters. Returns Envelope[list[SourceOut]] with id, name, source_type, base_url, is_active, last_crawled_at.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/api/routes/sources.py",
+          "line_start": 13,
+          "line_end": 19,
+          "explanation": "@router.get('') on the /sources prefix; executes select(Source).order_by(Source.name) and returns an Envelope"
+        },
+        {
+          "file": "src/main.py",
+          "line_start": 17,
+          "line_end": 17,
+          "explanation": "app.include_router(sources.router, prefix='/api/v1') mounts at /api/v1/sources"
+        }
+      ],
+      "reasoning": "Directly observed in source.",
+      "flow_node_ids": [
+        "sources_list_request",
+        "sources_list_route",
+        "sources_list_query",
+        "sources_list_db",
+        "sources_list_response"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/incidents",
+      "handler": "src/api/routes/incidents.py:list_incidents",
+      "description": "Lists IncidentCandidate rows with optional filters: company (ilike victim_name), incident_type (exact), severity (exact), country (ilike victim_country), date_from/date_to (window overlap check). Paginated. Performs a batched second query to join CVE vulnerability intelligence (CIRCL/FIRST/defend.network) for all returned incidents. Returns Envelope[list[IncidentCandidateOut]].",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/api/routes/incidents.py",
+          "line_start": 133,
+          "line_end": 175,
+          "explanation": "@router.get('') on /incidents prefix; builds filtered count + data queries, fetches vuln intel in a single batch query via _fetch_vuln_by_cve, assembles IncidentCandidateOut objects"
+        },
+        {
+          "file": "src/api/routes/incidents.py",
+          "line_start": 123,
+          "line_end": 130,
+          "explanation": "_fetch_vuln_by_cve: one batched Vulnerability query per request to avoid N+1"
+        }
+      ],
+      "reasoning": "Directly observed in source.",
+      "flow_node_ids": [
+        "incidents_list_request",
+        "incidents_list_route",
+        "incidents_list_filters",
+        "incidents_list_db",
+        "incidents_list_vuln",
+        "incidents_list_response"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/incidents/{incident_id}",
+      "handler": "src/api/routes/incidents.py:get_incident",
+      "description": "Retrieves a single IncidentCandidate by UUID with full source documents (via IncidentCandidateSource join through RawDocument through ExtractedFields). Also fetches CVE vulnerability intelligence. Returns 404 if not found. Returns Envelope[IncidentCandidateDetailOut] (extends IncidentCandidateOut with sources list).",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/api/routes/incidents.py",
+          "line_start": 178,
+          "line_end": 198,
+          "explanation": "@router.get('/{incident_id}'); uses selectinload chain through sources -> raw_document -> extracted_fields; also calls _fetch_vuln_by_cve; returns IncidentCandidateDetailOut"
+        }
+      ],
+      "reasoning": "Directly observed in source.",
+      "flow_node_ids": [
+        "incident_get_request",
+        "incident_get_route",
+        "incident_get_query",
+        "incident_get_db",
+        "incident_get_vuln",
+        "incident_get_response"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/pipeline-runs",
+      "handler": "src/api/routes/pipeline_runs.py:list_pipeline_runs",
+      "description": "Lists PipelineRun records with optional filters: stage (exact) and status (exact). Paginated by limit/offset. Returns Envelope[list[PipelineRunOut]] ordered by started_at descending.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/api/routes/pipeline_runs.py",
+          "line_start": 13,
+          "line_end": 32,
+          "explanation": "@router.get('') on /pipeline-runs prefix; optional stage/status filters, ordered by started_at desc, returns PipelineRunOut enveloped list"
+        },
+        {
+          "file": "src/main.py",
+          "line_start": 19,
+          "line_end": 19,
+          "explanation": "app.include_router(pipeline_runs.router, prefix='/api/v1') mounts at /api/v1/pipeline-runs"
+        }
+      ],
+      "reasoning": "Directly observed in source.",
+      "flow_node_ids": [
+        "pipeline_runs_request",
+        "pipeline_runs_route",
+        "pipeline_runs_query",
+        "pipeline_runs_db",
+        "pipeline_runs_response"
+      ]
+    }
+  ],
+  "components": [
+    {
+      "name": "API Layer (FastAPI routes)",
+      "description": "Five FastAPI routers mounted under /api/v1: health, documents, sources, incidents, pipeline_runs. All endpoints are GET-only. Accepts query parameters for filtering/pagination. Returns responses as Envelope[T] with data and Meta (total_count, page_size, offset).",
+      "responsibilities": [
+        "Serve HTTP GET requests",
+        "Validate query parameters via Pydantic/FastAPI",
+        "Execute SQLAlchemy queries against PostgreSQL",
+        "Serialize ORM objects to Pydantic response models",
+        "Map internal error categories to sanitized public vocabulary"
+      ],
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/api/routes/incidents.py",
+          "line_start": 36,
+          "line_end": 47,
+          "explanation": "_PUBLIC_STATUS_MAP maps internal enrichment error categories to a sanitized public vocabulary before API responses"
+        },
+        {
+          "file": "src/api/schemas/common.py",
+          "line_start": 15,
+          "line_end": 24,
+          "explanation": "Envelope and Meta define the standard response shape"
+        }
+      ],
+      "reasoning": "Directly observed in source files."
+    },
+    {
+      "name": "Pipeline Orchestrator",
+      "description": "src/scheduler/orchestrator.py:run_pipeline_once orchestrates the four pipeline stages sequentially. Uses a PostgreSQL session-level advisory lock to prevent concurrent runs. Records a PipelineRun row for each stage.",
+      "responsibilities": [
+        "Acquire/release PostgreSQL advisory lock",
+        "Call each stage in sequence: crawl, extraction, grouping, enrichment",
+        "Record PipelineRun audit rows per stage",
+        "Determine per-stage success/partial/failed status"
+      ],
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/scheduler/orchestrator.py",
+          "line_start": 24,
+          "line_end": 59,
+          "explanation": "run_pipeline_once acquires advisory lock, calls four stage functions, releases lock in finally block"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "Crawl Stage",
+      "description": "Fetches articles from active sources. Dispatches to rss_crawler or web_crawler based on source_type. Uses croniter to check if a source is due. Stamps source.last_crawled_at unconditionally after each attempt. Per-source error isolation with rollback.",
+      "responsibilities": [
+        "Select active sources due for crawl via cron schedule",
+        "Dispatch to RSS crawler (feedparser) or web crawler (httpx+BeautifulSoup)",
+        "Enforce robots.txt (fail-closed)",
+        "Deduplicate URLs by SHA-256 hash",
+        "Extract article text via trafilatura",
+        "Store RawDocument rows"
+      ],
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/scheduler/orchestrator.py",
+          "line_start": 84,
+          "line_end": 144,
+          "explanation": "_run_crawl_stage: selects due sources, dispatches crawl, records pipeline run"
+        },
+        {
+          "file": "src/crawler/common.py",
+          "line_start": 57,
+          "line_end": 110,
+          "explanation": "fetch_and_store: dedup by url_hash, robots.txt check, HTTP GET, trafilatura extraction, RawDocument insert"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "Extraction Stage",
+      "description": "Processes all RawDocument rows with extraction_status=pending. For each document, runs deterministic keyword matching first, then calls the Anthropic Claude API (if key configured) for structured field extraction. Merges results by confidence. Writes ExtractedFields rows. Idempotent (updates in place if row exists).",
+      "responsibilities": [
+        "Select pending raw documents",
+        "Run deterministic keyword classifier (classify_incident_type)",
+        "Call Anthropic Claude with structured tool-use schema (record_incident_extraction)",
+        "Merge deterministic and LLM results by confidence",
+        "Apply victim-null override for suppressing false incident_type classifications",
+        "Write ExtractedFields rows with per-field confidence tracking"
+      ],
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/extractor/pipeline.py",
+          "line_start": 88,
+          "line_end": 180,
+          "explanation": "extract_document: full extraction flow from deterministic to LLM merge"
+        },
+        {
+          "file": "src/llm/client.py",
+          "line_start": 226,
+          "line_end": 282,
+          "explanation": "extract_incident_fields: Anthropic API call with EXTRACTION_TOOL schema and SYSTEM_PROMPT"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "Grouping Stage (Incident Normalizer)",
+      "description": "Groups ExtractedFields rows (that have both victim_name and incident_type) into IncidentCandidate rows using a deterministic window-based algorithm: same normalized victim name + same incident_type + within a 14-day window + no conflicting threat actor. Merges into existing candidates or creates new ones. Aggregates confidence scores using 1-(1-p1)(1-p2) formula.",
+      "responsibilities": [
+        "Select eligible ExtractedFields (has victim_name and incident_type, not yet linked)",
+        "Normalize company names (strip legal suffixes, lowercase)",
+        "Match against existing IncidentCandidate rows by victim/type/date window/threat actor",
+        "Create new IncidentCandidate or merge into existing",
+        "Update aggregated confidence score and display fields from highest-confidence source document",
+        "Record grouping stats in PipelineRun"
+      ],
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/normalizer/incident_grouping.py",
+          "line_start": 63,
+          "line_end": 222,
+          "explanation": "group_pending_documents: full grouping algorithm with window matching, threat actor guard, and per-document error isolation"
+        },
+        {
+          "file": "src/normalizer/company.py",
+          "line_start": 22,
+          "line_end": 44,
+          "explanation": "normalize_company_name: strips legal suffixes iteratively"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "Enrichment Stage",
+      "description": "Extracts CVE identifiers from IncidentCandidate.vulnerability text, fetches intelligence from three external sources (CIRCL, FIRST EPSS, defend.network), and stores/updates Vulnerability rows. Bounded by max CVEs per run and wall-clock timeout. defend.network is a cached bulk feed refreshed daily; CIRCL and FIRST are per-CVE API calls. Rate-limited to 18 req/min for CIRCL.",
+      "responsibilities": [
+        "Regex-match CVE IDs from IncidentCandidate.vulnerability via SQL and Python",
+        "Fetch/refresh defend.network bulk CVE feed (cached in DefendNetworkFeed table)",
+        "Call CIRCL API per CVE for CVSS/CWE/KEV/description",
+        "Call FIRST EPSS API per CVE for EPSS score",
+        "Lookup CVE in defend.network feed cache",
+        "Aggregate VulnerabilityStatus: enriched/partial/failed",
+        "Store/update Vulnerability rows",
+        "Enforce rate limits (RateLimiter for CIRCL) and stage budget (max CVEs, wall-clock timeout)"
+      ],
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/enrichment/service.py",
+          "line_start": 118,
+          "line_end": 234,
+          "explanation": "enrich_pending_cves: full enrichment flow with budget enforcement, TTL-based freshness, and per-CVE error isolation"
+        },
+        {
+          "file": "src/enrichment/circl_client.py",
+          "line_start": 122,
+          "line_end": 186,
+          "explanation": "fetch_cve: CIRCL API call with rate limiting, retry on 429, response normalization"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "Shared Utilities",
+      "description": "src/shared/hashing.py provides URL canonicalization (strips tracking params, normalizes scheme/host/path) and SHA-256 hashing for URL dedup and content change detection.",
+      "responsibilities": [
+        "Canonicalize URLs by stripping tracking parameters (utm_*, fbclid, gclid, etc.) and normalizing case",
+        "SHA-256 hash strings for url_hash and content_hash dedup fields"
+      ],
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/shared/hashing.py",
+          "line_start": 1,
+          "line_end": 25,
+          "explanation": "canonicalize_url and sha256_hex functions defined; tracking param prefixes and individual params explicitly listed"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    }
+  ],
+  "databases": [
+    {
+      "name": "PostgreSQL (cyber_incident_intel)",
+      "description": "Primary and only persistent store. Accessed via SQLAlchemy 2.0 async ORM with asyncpg driver for the API and pipeline, and psycopg2 for sync-only operations (declared as sync URL). Contains 8 tables: sources, raw_documents, extracted_fields, incident_candidates, incident_candidate_sources, pipeline_runs, vulnerabilities, defend_network_feed. Docker Compose provisions a postgres:16-alpine container.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "docker-compose.yml",
+          "line_start": 1,
+          "line_end": 18,
+          "explanation": "Postgres 16-alpine container named cii-postgres; POSTGRES_DB=cyber_incident_intel; port 5433:5432"
+        },
+        {
+          "file": "src/config.py",
+          "line_start": 7,
+          "line_end": 8,
+          "explanation": "database_url uses postgresql+asyncpg driver; database_url_sync uses postgresql+psycopg2; both point to localhost:5433/cyber_incident_intel"
+        },
+        {
+          "file": "src/database/engine.py",
+          "line_start": 1,
+          "line_end": 11,
+          "explanation": "create_async_engine(settings.database_url) creates the async engine used throughout the app"
+        },
+        {
+          "file": "src/database/models/__init__.py",
+          "line_start": 1,
+          "line_end": 21,
+          "explanation": "All eight ORM models imported: Base, Source, RawDocument, ExtractedFields, IncidentCandidate, IncidentCandidateSource, PipelineRun, Vulnerability, DefendNetworkFeed"
+        }
+      ],
+      "reasoning": "Directly observed: Docker Compose defines the PostgreSQL service, config.py specifies the connection strings, and all ORM models use PostgreSQL-specific types (JSONB, UUID)."
+    }
+  ],
+  "external_services": [
+    {
+      "name": "Anthropic Claude API",
+      "description": "Used in the extraction stage to extract structured incident fields from news article text. Called via the Anthropic Python SDK with tool-use (forced tool call to record_incident_extraction). Default model is claude-haiku-4-5-20251001 (configurable via ANTHROPIC_MODEL env var). Prompt and tool schema are cached with cache_control ephemeral. Optional: if ANTHROPIC_API_KEY is not set, only deterministic keyword extraction runs.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/llm/client.py",
+          "line_start": 234,
+          "line_end": 246,
+          "explanation": "client.messages.create(...) with model=settings.anthropic_model, system prompt with cache_control, forced tool_choice record_incident_extraction"
+        },
+        {
+          "file": "src/config.py",
+          "line_start": 10,
+          "line_end": 14,
+          "explanation": "anthropic_api_key: str | None = None; anthropic_model defaults to claude-haiku-4-5-20251001"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "CIRCL CVE API (cve.circl.lu)",
+      "description": "Per-CVE vulnerability data source. Called at GET https://cve.circl.lu/api/vulnerability/{cve_id}. Returns CVSS score, CWE, KEV flag, affected products, description. Rate-limited to 18 req/min (module-level sliding window). Single 429 retry with Retry-After header up to 5 seconds. One of two required primary sources for enriched status.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/enrichment/circl_client.py",
+          "line_start": 13,
+          "line_end": 13,
+          "explanation": "BASE_URL = 'https://cve.circl.lu/api'"
+        },
+        {
+          "file": "src/enrichment/circl_client.py",
+          "line_start": 122,
+          "line_end": 127,
+          "explanation": "fetch_cve acquires rate limiter then calls _fetch which GETs /api/vulnerability/{cve_id}"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "FIRST EPSS API (api.first.org)",
+      "description": "Per-CVE EPSS (Exploit Prediction Scoring System) data source. Called at GET https://api.first.org/data/v1/epss?cve={cve_id}. Returns EPSS score and percentile. No rate limiter applied (documented limit 1000 req/min). One of two required primary sources for enriched status.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/enrichment/first_client.py",
+          "line_start": 8,
+          "line_end": 8,
+          "explanation": "BASE_URL = 'https://api.first.org/data/v1/epss'"
+        },
+        {
+          "file": "src/enrichment/first_client.py",
+          "line_start": 11,
+          "line_end": 21,
+          "explanation": "fetch_epss GETs BASE_URL with ?cve={cve_id} query param"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "defend.network CVE feed (defend.network)",
+      "description": "Bulk daily CVE feed. Fetched at GET https://defend.network/api/v1/cves.json. Returns a JSON object with a 'cves' array. Cached in the defend_network_feed table with 24-hour TTL. Secondary/corroborative source: its absence alone cannot demote an otherwise-enriched CVE. Provides exploitation status, verification, KEV, product, CVSS, EPSS, and permalink per CVE.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/enrichment/defend_network_client.py",
+          "line_start": 8,
+          "line_end": 8,
+          "explanation": "FEED_URL = 'https://defend.network/api/v1/cves.json'"
+        },
+        {
+          "file": "src/enrichment/defend_network_client.py",
+          "line_start": 34,
+          "line_end": 37,
+          "explanation": "fetch_feed GETs FEED_URL; documented as static bulk once-daily-regenerated feed"
+        },
+        {
+          "file": "src/config.py",
+          "line_start": 35,
+          "line_end": 36,
+          "explanation": "defend_network_feed_ttl_hours: int = 24; refresh interval matches once-daily regeneration"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "name": "Public news sources (RSS/Web)",
+      "description": "Five seeded external sources crawled for cyber incident articles: BleepingComputer (RSS), The Record (RSS), DataBreaches.net (RSS), Hackmageddon (website), ET CISO (website). Crawled via HTTP GET using a declared User-Agent. robots.txt is checked before fetching each article.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/crawler/sources/seed_data.py",
+          "line_start": 1,
+          "line_end": 53,
+          "explanation": "SOURCES list defines all five sources with base_url, feed_url, source_type, and crawl_config including schedule_cron and CSS selectors"
+        },
+        {
+          "file": "src/config.py",
+          "line_start": 9,
+          "line_end": 9,
+          "explanation": "user_agent = 'CyberIncidentIntelBot/0.1 (+https://example.local/bot)' declared for crawl requests"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    }
+  ],
+  "dependencies": [
+    {
+      "name": "fastapi",
+      "description": "Web framework for the REST API.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 7,
+          "line_end": 7,
+          "explanation": "fastapi>=0.115 in dependencies"
+        }
+      ],
+      "reasoning": "Directly in pyproject.toml."
+    },
+    {
+      "name": "uvicorn",
+      "description": "ASGI server for running FastAPI.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 8,
+          "line_end": 8,
+          "explanation": "uvicorn[standard]>=0.30 in dependencies"
+        }
+      ],
+      "reasoning": "Directly in pyproject.toml."
+    },
+    {
+      "name": "sqlalchemy[asyncio]",
+      "description": "ORM and async database layer.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 9,
+          "line_end": 9,
+          "explanation": "sqlalchemy[asyncio]>=2.0 in dependencies"
+        }
+      ],
+      "reasoning": "Directly in pyproject.toml."
+    },
+    {
+      "name": "asyncpg",
+      "description": "Async PostgreSQL driver for SQLAlchemy.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 10,
+          "line_end": 10,
+          "explanation": "asyncpg>=0.29 in dependencies"
+        }
+      ],
+      "reasoning": "Directly in pyproject.toml."
+    },
+    {
+      "name": "psycopg2-binary",
+      "description": "Sync PostgreSQL driver (for sync URL declared in settings).",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 11,
+          "line_end": 11,
+          "explanation": "psycopg2-binary>=2.9 in dependencies"
+        },
+        {
+          "file": "src/config.py",
+          "line_start": 8,
+          "line_end": 8,
+          "explanation": "database_url_sync uses postgresql+psycopg2 scheme"
+        }
+      ],
+      "reasoning": "Directly in pyproject.toml and config.py."
+    },
+    {
+      "name": "alembic",
+      "description": "Database migration tool (declared but no migration files found).",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 11,
+          "line_end": 11,
+          "explanation": "alembic>=1.13 in dependencies"
+        }
+      ],
+      "reasoning": "Directly in pyproject.toml."
+    },
+    {
+      "name": "pydantic",
+      "description": "Data validation and schema definition.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 13,
+          "line_end": 13,
+          "explanation": "pydantic>=2.7 in dependencies"
+        }
+      ],
+      "reasoning": "Directly in pyproject.toml."
+    },
+    {
+      "name": "pydantic-settings",
+      "description": "Settings management from environment variables and .env file.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 14,
+          "line_end": 14,
+          "explanation": "pydantic-settings>=2.3 in dependencies"
+        }
+      ],
+      "reasoning": "Directly in pyproject.toml."
+    },
+    {
+      "name": "feedparser",
+      "description": "RSS/Atom feed parser.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 15,
+          "line_end": 15,
+          "explanation": "feedparser>=6.0 in dependencies"
+        }
+      ],
+      "reasoning": "Directly in pyproject.toml."
+    },
+    {
+      "name": "httpx",
+      "description": "Async HTTP client for crawling and enrichment API calls.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 16,
+          "line_end": 16,
+          "explanation": "httpx>=0.27 in dependencies"
+        }
+      ],
+      "reasoning": "Directly in pyproject.toml."
+    },
+    {
+      "name": "trafilatura",
+      "description": "Web article content extractor.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 17,
+          "line_end": 17,
+          "explanation": "trafilatura>=1.12 in dependencies"
+        }
+      ],
+      "reasoning": "Directly in pyproject.toml."
+    },
+    {
+      "name": "beautifulsoup4",
+      "description": "HTML parser for web crawler link extraction.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 18,
+          "line_end": 18,
+          "explanation": "beautifulsoup4>=4.12 in dependencies"
+        }
+      ],
+      "reasoning": "Directly in pyproject.toml."
+    },
+    {
+      "name": "anthropic",
+      "description": "Anthropic Python SDK for Claude LLM API calls.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 19,
+          "line_end": 19,
+          "explanation": "anthropic>=0.34 in dependencies"
+        }
+      ],
+      "reasoning": "Directly in pyproject.toml."
+    },
+    {
+      "name": "croniter",
+      "description": "Cron expression evaluation for source schedule checking.",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 21,
+          "line_end": 21,
+          "explanation": "croniter>=2.0 in dependencies"
+        }
+      ],
+      "reasoning": "Directly in pyproject.toml."
+    }
+  ],
+  "authentication": {
+    "summary": "No authentication or authorization mechanism is present in the application. The FastAPI API has no middleware, dependency, or decorator that requires credentials, tokens, or sessions. CORS is restricted to http://localhost:5173 (a development origin) and only GET methods are allowed, but this is browser-enforced CORS, not server-side authentication.",
+    "evidence_level": "DIRECT",
+    "evidence": [
+      {
+        "file": "src/main.py",
+        "line_start": 8,
+        "line_end": 13,
+        "explanation": "CORSMiddleware restricts origins and methods but does not authenticate requests; no auth middleware or dependency is added"
+      },
+      {
+        "file": "src/api/routes/health.py",
+        "line_start": 10,
+        "line_end": 13,
+        "explanation": "No auth dependency in the health route handler"
+      },
+      {
+        "file": "src/api/routes/incidents.py",
+        "line_start": 133,
+        "line_end": 145,
+        "explanation": "list_incidents has Depends(get_session) but no authentication dependency"
+      },
+      {
+        "file": "src/api/routes/documents.py",
+        "line_start": 18,
+        "line_end": 28,
+        "explanation": "list_documents has Depends(get_session) but no authentication dependency"
+      }
+    ],
+    "reasoning": "Directly observed: the source code contains no auth middleware, no OAuth/JWT dependencies, no API key validation, and no login routes. Every route handler only injects an AsyncSession."
+  },
+  "authorization": {
+    "summary": "No authorization mechanism is present. There are no roles, permissions, scopes, or access control policies anywhere in the codebase. Any client that can reach the API has full read access to all data including raw HTML, extracted fields, incident details, and pipeline run logs.",
+    "evidence_level": "DIRECT",
+    "evidence": [
+      {
+        "file": "src/api/routes/incidents.py",
+        "line_start": 133,
+        "line_end": 175,
+        "explanation": "list_incidents returns all IncidentCandidate rows matching filters with no ownership or role check"
+      },
+      {
+        "file": "src/api/routes/documents.py",
+        "line_start": 18,
+        "line_end": 55,
+        "explanation": "list_documents returns all RawDocument rows with no access restriction"
+      },
+      {
+        "file": "src/main.py",
+        "line_start": 8,
+        "line_end": 19,
+        "explanation": "No authorization middleware or route guards registered on the app"
+      }
+    ],
+    "reasoning": "Directly observed: no authorization patterns exist in the codebase."
+  },
+  "security_findings": [
+    {
+      "title": "No API Authentication or Authorization",
+      "description": "The REST API has no authentication mechanism. Any client that can send an HTTP GET request to the server receives full access to all data: raw crawled HTML, LLM-extracted incident fields, grouped incident candidates, pipeline run summaries (which include per-source error detail and CVE processing logs), and vulnerability intelligence. The CORS restriction to http://localhost:5173 enforces nothing for non-browser clients (curl, scripts, other services).",
+      "severity": "high",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/main.py",
+          "line_start": 8,
+          "line_end": 13,
+          "explanation": "Only CORS middleware is present; no authentication dependency or middleware is registered"
+        },
+        {
+          "file": "src/api/routes/pipeline_runs.py",
+          "line_start": 13,
+          "line_end": 32,
+          "explanation": "Pipeline run route exposes internal stage summaries with per-source error detail and per-CVE processing results to any caller"
+        }
+      ],
+      "reasoning": "Directly observed: no auth mechanism exists in any route or middleware."
+    },
+    {
+      "title": "Unbounded ILIKE Queries Enable Potential Performance Degradation",
+      "description": "Three filter parameters across two routes use ILIKE with leading and trailing wildcards (%value%): company filter on ExtractedFields.victim_name in /documents, company filter on IncidentCandidate.victim_name in /incidents, and country filter on IncidentCandidate.victim_country in /incidents. These cannot use B-tree indexes. At scale, a single request with a short company string (e.g., 'a') could scan the entire table. There is no rate limiting on the API.",
+      "severity": "medium",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/api/routes/documents.py",
+          "line_start": 33,
+          "line_end": 34,
+          "explanation": "ExtractedFields.victim_name.ilike(f'%{company}%') - unbounded wildcard both sides"
+        },
+        {
+          "file": "src/api/routes/incidents.py",
+          "line_start": 148,
+          "line_end": 149,
+          "explanation": "IncidentCandidate.victim_name.ilike(f'%{company}%') - same pattern"
+        },
+        {
+          "file": "src/api/routes/incidents.py",
+          "line_start": 156,
+          "line_end": 157,
+          "explanation": "IncidentCandidate.victim_country.ilike(f'%{country}%') - same pattern"
+        }
+      ],
+      "reasoning": "Directly observed: the ilike patterns use '%...%' wildcards on both sides. Whether this is a practical risk depends on table size, which is UNKNOWN from the source alone; this is therefore INFERRED as a medium risk."
+    },
+    {
+      "title": "robots.txt Cache Has No TTL or Size Bound",
+      "description": "src/crawler/robots.py uses a module-level dict (_cache) keyed by URL origin. Once a robots.txt is fetched, it is never evicted. In a long-running --loop process, this cache grows indefinitely as new origins are crawled, and a site's robots.txt policy changes will not be picked up until the process restarts. This could also lead to memory growth in a long-running process with many origins.",
+      "severity": "low",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/crawler/robots.py",
+          "line_start": 9,
+          "line_end": 41,
+          "explanation": "_cache: dict[str, RobotFileParser] = {} is a module-level dict with no eviction; parser is set once per origin and never removed or refreshed"
+        }
+      ],
+      "reasoning": "Directly observed: the cache has no TTL, no max size, and no eviction logic."
+    },
+    {
+      "title": "API Keys Stored in .env File (Excluded from Version Control)",
+      "description": "The Anthropic API key is read from a .env file via pydantic-settings. The .env file is listed in .gitignore, which is correct. However, if the .env file is accidentally committed or exposed, the API key would be leaked. The key is stored as a plain string with no rotation or revocation mechanism in the codebase.",
+      "severity": "low",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/config.py",
+          "line_start": 5,
+          "line_end": 10,
+          "explanation": "SettingsConfigDict(env_file='.env') loads ANTHROPIC_API_KEY from a .env file"
+        },
+        {
+          "file": ".gitignore",
+          "line_start": 4,
+          "line_end": 4,
+          "explanation": ".env is correctly gitignored"
+        }
+      ],
+      "reasoning": "Directly observed: correct .gitignore is present. The risk is low because .env is excluded; flagged as informational best-practice."
+    },
+    {
+      "title": "Robots.txt Fail-Closed on Network Errors May Block Legitimate Crawling",
+      "description": "When robots.txt cannot be fetched (network error, timeout), the crawler sets parser.disallow_all = True and blocks crawling of that entire origin permanently until process restart. A transient network blip affecting a legitimate source's robots.txt endpoint could silently disable crawling for that source for the lifetime of the process without any alerting beyond a WARNING log.",
+      "severity": "low",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/crawler/robots.py",
+          "line_start": 37,
+          "line_end": 40,
+          "explanation": "On httpx.HTTPError, parser.disallow_all = True is set and cached -- the origin is blocked for the process lifetime"
+        }
+      ],
+      "reasoning": "Directly observed: the fail-closed behavior is intentional (noted in a comment) but means a transient failure produces a permanent per-process block. Whether this is a security or reliability concern, it is directly visible in the code."
+    }
+  ],
+  "reliability_findings": [
+    {
+      "title": "PostgreSQL Advisory Lock Prevents Concurrent Pipeline Runs",
+      "description": "run_pipeline_once acquires a session-level advisory lock keyed on hashtext('cii_pipeline_orchestrator') before running. If the lock is held, the function returns immediately without running any stages. The lock is released automatically on connection close, preventing stuck-lock scenarios if the process is killed. This is a solid single-process concurrency guard.",
+      "severity": "info",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/scheduler/orchestrator.py",
+          "line_start": 41,
+          "line_end": 59,
+          "explanation": "pg_try_advisory_lock returns false if another process holds it; the finally block calls pg_advisory_unlock; connection-close auto-releases serve as a safety net"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "title": "Per-Item Error Isolation in All Pipeline Stages",
+      "description": "Each pipeline stage (crawl, extraction, grouping, enrichment) wraps individual item processing in try/except with session.rollback() on failure, and the loop continues. A single bad document, source, or CVE never aborts the entire batch. Failed items are counted and recorded in PipelineRun.summary.",
+      "severity": "info",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/scheduler/orchestrator.py",
+          "line_start": 120,
+          "line_end": 133,
+          "explanation": "Crawl stage: per-source try/except with rollback and needs_refresh flag"
+        },
+        {
+          "file": "src/normalizer/incident_grouping.py",
+          "line_start": 208,
+          "line_end": 213,
+          "explanation": "Grouping stage: per-document try/except with rollback and failed counter"
+        },
+        {
+          "file": "src/enrichment/service.py",
+          "line_start": 213,
+          "line_end": 217,
+          "explanation": "Enrichment stage: per-CVE try/except with rollback and errored counter"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "title": "Session Refresh Required After Per-Item Rollback in Async SQLAlchemy",
+      "description": "All three stages that perform per-item error isolation track a needs_refresh flag and call session.refresh() on the next iteration's objects if a rollback occurred. This is necessary because asyncpg connections expire all tracked objects after a rollback, and accessing an expired attribute without await raises MissingGreenlet. The pattern is implemented correctly but is fragile: a developer adding a new loop without the refresh guard would encounter a hard-to-debug async runtime error.",
+      "severity": "medium",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/scheduler/orchestrator.py",
+          "line_start": 95,
+          "line_end": 102,
+          "explanation": "Crawl stage: needs_refresh guard with await session.refresh(source)"
+        },
+        {
+          "file": "src/normalizer/incident_grouping.py",
+          "line_start": 124,
+          "line_end": 134,
+          "explanation": "Grouping stage: needs_refresh guard with session.refresh for both extracted and document objects, with explanation of the MissingGreenlet risk in the comment"
+        }
+      ],
+      "reasoning": "Directly observed: the pattern and its rationale are both explicitly documented in comments within the source."
+    },
+    {
+      "title": "Enrichment Stage Budget Prevents Crawl Starvation",
+      "description": "The enrichment stage is bounded by enrichment_max_cves_per_run (default 15) and enrichment_stage_timeout_seconds (default 90s). CVEs remaining after the budget is exhausted are simply left for the next pipeline tick. This prevents enrichment from starving the crawl/extraction/grouping stages in a tight pipeline loop.",
+      "severity": "info",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/enrichment/service.py",
+          "line_start": 152,
+          "line_end": 157,
+          "explanation": "Budget check: if attempted >= max_cves_per_run or elapsed >= timeout_seconds: budget_exhausted = True; break"
+        },
+        {
+          "file": "src/config.py",
+          "line_start": 26,
+          "line_end": 31,
+          "explanation": "enrichment_max_cves_per_run=15 and enrichment_stage_timeout_seconds=90.0 defined with explanatory comments"
+        }
+      ],
+      "reasoning": "Directly observed in source."
+    },
+    {
+      "title": "Chaining/Transitivity Drift in Incident Grouping Window",
+      "description": "The grouping algorithm matches each new document against the candidate's current [earliest, latest] window, not against individual member documents. A chain of documents each <=14 days apart can walk a candidate's effective span out arbitrarily far over time, potentially merging documents that are months apart. This is a known, explicitly documented limitation in the source code.",
+      "severity": "medium",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/normalizer/incident_grouping.py",
+          "line_start": 99,
+          "line_end": 106,
+          "explanation": "Code comment explicitly acknowledges the chaining/transitivity drift: 'a chain of documents each <=14 days from the previous one can walk a candidate's effective span out arbitrarily far'"
+        }
+      ],
+      "reasoning": "Directly observed: the limitation is explicitly documented in a comment within the grouping function."
+    },
+    {
+      "title": "No Alembic Migration Files Present",
+      "description": "alembic is listed as a runtime dependency and the psycopg2 sync driver is configured (required for alembic), but no alembic/ directory or migration scripts were found in the repository. Schema creation for tests uses Base.metadata.create_all. Without migration files, schema versioning and production schema changes must be handled manually.",
+      "severity": "medium",
+      "evidence_level": "DERIVED",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line_start": 11,
+          "line_end": 11,
+          "explanation": "alembic>=1.13 declared as a dependency"
+        },
+        {
+          "file": "tests/conftest.py",
+          "line_start": 20,
+          "line_end": 27,
+          "explanation": "Base.metadata.create_all used for test schema setup, confirming no migration-based setup"
+        }
+      ],
+      "reasoning": "Derived from two directly observed facts: alembic is declared as a dependency, but a Glob for migrations/** returned no files, and tests use create_all instead of migrations."
+    },
+    {
+      "title": "Only One CVE ID Extracted per IncidentCandidate.vulnerability Field",
+      "description": "extract_cve_id uses a regex that returns only the first CVE match from the free-text vulnerability field. If an incident involves multiple CVEs (e.g., a supply chain attack exploiting CVE-2024-0001 and CVE-2024-0002), only the first is enriched. This is a documented limitation.",
+      "severity": "low",
+      "evidence_level": "DIRECT",
+      "evidence": [
+        {
+          "file": "src/enrichment/cve_detection.py",
+          "line_start": 8,
+          "line_end": 21,
+          "explanation": "extract_cve_id returns match.group(0) of the first CVE match only; comment explicitly notes 'only the first CVE found is used even if the text happens to mention more than one'"
+        }
+      ],
+      "reasoning": "Directly observed with explicit documentation in source code."
+    }
+  ],
+  "flow_graph": {
+    "nodes": [
+      {
+        "id": "health_request",
+        "type": "http_request",
+        "label": "GET /api/v1/health",
+        "description": "Client sends GET /api/v1/health",
+        "file": null,
+        "line_start": null,
+        "line_end": null,
+        "input": "HTTP GET request",
+        "output": "Routed to health handler"
+      },
+      {
+        "id": "health_route",
+        "type": "route",
+        "label": "health() route handler",
+        "description": "FastAPI route handler for /api/v1/health; injects AsyncSession via Depends(get_session)",
+        "file": "src/api/routes/health.py",
+        "line_start": 10,
+        "line_end": 13,
+        "input": "AsyncSession dependency",
+        "output": "SELECT 1 result and status dict"
+      },
+      {
+        "id": "health_db_check",
+        "type": "database",
+        "label": "PostgreSQL SELECT 1",
+        "description": "Executes SELECT 1 to verify DB connectivity",
+        "file": "src/api/routes/health.py",
+        "line_start": 12,
+        "line_end": 12,
+        "input": "SQL text 'SELECT 1'",
+        "output": "Success or exception"
+      },
+      {
+        "id": "health_response",
+        "type": "http_response",
+        "label": "{status: ok, database: ok}",
+        "description": "Returns JSON dict with status and database keys",
+        "file": "src/api/routes/health.py",
+        "line_start": 13,
+        "line_end": 13,
+        "input": "Status dict",
+        "output": "HTTP 200 JSON response"
+      },
+      {
+        "id": "docs_list_request",
+        "type": "http_request",
+        "label": "GET /api/v1/documents",
+        "description": "Client sends GET /api/v1/documents with optional filters",
+        "file": null,
+        "line_start": null,
+        "line_end": null,
+        "input": "Optional: source_id, q, company, date_from, date_to, limit, offset",
+        "output": "Routed to list_documents"
+      },
+      {
+        "id": "docs_list_route",
+        "type": "route",
+        "label": "list_documents() handler",
+        "description": "Builds filtered SQLAlchemy queries for RawDocument + count",
+        "file": "src/api/routes/documents.py",
+        "line_start": 18,
+        "line_end": 55,
+        "input": "Query parameters",
+        "output": "SQL statements sent to DB"
+      },
+      {
+        "id": "docs_list_query",
+        "type": "repository",
+        "label": "SQLAlchemy query: RawDocument + ExtractedFields",
+        "description": "Builds select(RawDocument) with optional joins/filters. Uses selectinload for extracted_fields. Also runs count query.",
+        "file": "src/api/routes/documents.py",
+        "line_start": 29,
+        "line_end": 54,
+        "input": "Filtered SQLAlchemy statements",
+        "output": "RawDocument ORM rows with extracted_fields loaded"
+      },
+      {
+        "id": "docs_list_db",
+        "type": "database",
+        "label": "PostgreSQL: raw_documents + extracted_fields",
+        "description": "Executes count and data queries against raw_documents and extracted_fields tables",
+        "file": "src/api/routes/documents.py",
+        "line_start": 48,
+        "line_end": 50,
+        "input": "SQL SELECT statements",
+        "output": "Rows and total count"
+      },
+      {
+        "id": "docs_list_response",
+        "type": "http_response",
+        "label": "Envelope[list[RawDocumentOut]]",
+        "description": "Returns paginated list of documents with nested extracted_fields, wrapped in Envelope with Meta",
+        "file": "src/api/routes/documents.py",
+        "line_start": 52,
+        "line_end": 55,
+        "input": "ORM rows",
+        "output": "HTTP 200 JSON Envelope"
+      },
+      {
+        "id": "incident_get_request",
+        "type": "http_request",
+        "label": "GET /api/v1/incidents/{incident_id}",
+        "description": "Client requests a single incident by UUID",
+        "file": null,
+        "line_start": null,
+        "line_end": null,
+        "input": "incident_id path parameter (UUID)",
+        "output": "Routed to get_incident"
+      },
+      {
+        "id": "incident_get_route",
+        "type": "route",
+        "label": "get_incident() handler",
+        "description": "Fetches IncidentCandidate by ID with source chain loaded, then fetches CVE vulnerability intel",
+        "file": "src/api/routes/incidents.py",
+        "line_start": 178,
+        "line_end": 198,
+        "input": "UUID incident_id, AsyncSession",
+        "output": "IncidentCandidateDetailOut or 404"
+      },
+      {
+        "id": "incident_get_query",
+        "type": "repository",
+        "label": "SQLAlchemy: IncidentCandidate + sources chain",
+        "description": "Selectinload chain: IncidentCandidate -> sources -> raw_document -> extracted_fields",
+        "file": "src/api/routes/incidents.py",
+        "line_start": 180,
+        "line_end": 189,
+        "input": "incident_id UUID",
+        "output": "IncidentCandidate ORM row or None"
+      },
+      {
+        "id": "incident_get_db",
+        "type": "database",
+        "label": "PostgreSQL: incident_candidates + joins",
+        "description": "Executes joined query across incident_candidates, incident_candidate_sources, raw_documents, extracted_fields",
+        "file": "src/api/routes/incidents.py",
+        "line_start": 188,
+        "line_end": 189,
+        "input": "SQL SELECT with selectinload",
+        "output": "Populated ORM object graph"
+      },
+      {
+        "id": "incident_get_vuln",
+        "type": "repository",
+        "label": "_fetch_vuln_by_cve: Vulnerability query",
+        "description": "Extracts CVE ID from vulnerability text, queries Vulnerability table",
+        "file": "src/api/routes/incidents.py",
+        "line_start": 193,
+        "line_end": 193,
+        "input": "IncidentCandidate list",
+        "output": "Dict of cve_id -> Vulnerability ORM rows"
+      },
+      {
+        "id": "incident_get_response",
+        "type": "http_response",
+        "label": "Envelope[IncidentCandidateDetailOut]",
+        "description": "Returns full incident detail including sources list and CVE vulnerability intelligence",
+        "file": "src/api/routes/incidents.py",
+        "line_start": 194,
+        "line_end": 198,
+        "input": "Assembled IncidentCandidateDetailOut",
+        "output": "HTTP 200 or 404 JSON"
+      },
+      {
+        "id": "incidents_list_request",
+        "type": "http_request",
+        "label": "GET /api/v1/incidents",
+        "description": "Client requests list of incidents with optional filters",
+        "file": null,
+        "line_start": null,
+        "line_end": null,
+        "input": "Optional: company, incident_type, severity, country, date_from, date_to, limit, offset",
+        "output": "Routed to list_incidents"
+      },
+      {
+        "id": "incidents_list_route",
+        "type": "route",
+        "label": "list_incidents() handler",
+        "description": "Builds filtered queries for IncidentCandidate, fetches batch CVE intel",
+        "file": "src/api/routes/incidents.py",
+        "line_start": 133,
+        "line_end": 175,
+        "input": "Query parameters",
+        "output": "Envelope[list[IncidentCandidateOut]]"
+      },
+      {
+        "id": "incidents_list_filters",
+        "type": "validation",
+        "label": "Filter application",
+        "description": "Applies optional ilike/exact filters to count_stmt and stmt",
+        "file": "src/api/routes/incidents.py",
+        "line_start": 145,
+        "line_end": 168,
+        "input": "Raw query parameters",
+        "output": "Filtered SQLAlchemy statements"
+      },
+      {
+        "id": "incidents_list_db",
+        "type": "database",
+        "label": "PostgreSQL: incident_candidates",
+        "description": "Executes count and data queries against incident_candidates",
+        "file": "src/api/routes/incidents.py",
+        "line_start": 167,
+        "line_end": 169,
+        "input": "Filtered SQL SELECT",
+        "output": "IncidentCandidate rows and total count"
+      },
+      {
+        "id": "incidents_list_vuln",
+        "type": "repository",
+        "label": "_fetch_vuln_by_cve batch query",
+        "description": "Batched Vulnerability lookup for all returned candidates - avoids N+1",
+        "file": "src/api/routes/incidents.py",
+        "line_start": 170,
+        "line_end": 170,
+        "input": "List of IncidentCandidate rows",
+        "output": "Dict of cve_id -> Vulnerability"
+      },
+      {
+        "id": "incidents_list_response",
+        "type": "http_response",
+        "label": "Envelope[list[IncidentCandidateOut]]",
+        "description": "Paginated list of incidents with nested vulnerability intel",
+        "file": "src/api/routes/incidents.py",
+        "line_start": 172,
+        "line_end": 175,
+        "input": "Assembled IncidentCandidateOut objects",
+        "output": "HTTP 200 JSON Envelope"
+      },
+      {
+        "id": "sources_list_request",
+        "type": "http_request",
+        "label": "GET /api/v1/sources",
+        "description": "Client requests list of all crawler sources",
+        "file": null,
+        "line_start": null,
+        "line_end": null,
+        "input": "No query parameters",
+        "output": "Routed to list_sources"
+      },
+      {
+        "id": "sources_list_route",
+        "type": "route",
+        "label": "list_sources() handler",
+        "description": "Queries all Source rows ordered by name",
+        "file": "src/api/routes/sources.py",
+        "line_start": 13,
+        "line_end": 19,
+        "input": "AsyncSession",
+        "output": "All Source ORM rows"
+      },
+      {
+        "id": "sources_list_query",
+        "type": "repository",
+        "label": "SQLAlchemy: select(Source)",
+        "description": "select(Source).order_by(Source.name) - no filters",
+        "file": "src/api/routes/sources.py",
+        "line_start": 15,
+        "line_end": 15,
+        "input": "None",
+        "output": "Source ORM rows"
+      },
+      {
+        "id": "sources_list_db",
+        "type": "database",
+        "label": "PostgreSQL: sources",
+        "description": "Executes SELECT against sources table ordered by name",
+        "file": "src/api/routes/sources.py",
+        "line_start": 15,
+        "line_end": 15,
+        "input": "SQL SELECT",
+        "output": "Source rows"
+      },
+      {
+        "id": "sources_list_response",
+        "type": "http_response",
+        "label": "Envelope[list[SourceOut]]",
+        "description": "Returns all sources with id, name, source_type, base_url, is_active, last_crawled_at",
+        "file": "src/api/routes/sources.py",
+        "line_start": 16,
+        "line_end": 19,
+        "input": "Source ORM rows",
+        "output": "HTTP 200 JSON Envelope"
+      },
+      {
+        "id": "pipeline_runs_request",
+        "type": "http_request",
+        "label": "GET /api/v1/pipeline-runs",
+        "description": "Client requests pipeline run history",
+        "file": null,
+        "line_start": null,
+        "line_end": null,
+        "input": "Optional: stage, status, limit, offset",
+        "output": "Routed to list_pipeline_runs"
+      },
+      {
+        "id": "pipeline_runs_route",
+        "type": "route",
+        "label": "list_pipeline_runs() handler",
+        "description": "Queries PipelineRun rows with optional stage/status filters, ordered by started_at desc",
+        "file": "src/api/routes/pipeline_runs.py",
+        "line_start": 13,
+        "line_end": 32,
+        "input": "Query parameters",
+        "output": "PipelineRun ORM rows"
+      },
+      {
+        "id": "pipeline_runs_query",
+        "type": "repository",
+        "label": "SQLAlchemy: select(PipelineRun)",
+        "description": "Applies optional stage/status filters and ordering to PipelineRun query",
+        "file": "src/api/routes/pipeline_runs.py",
+        "line_start": 21,
+        "line_end": 28,
+        "input": "Filter parameters",
+        "output": "Filtered SQL"
+      },
+      {
+        "id": "pipeline_runs_db",
+        "type": "database",
+        "label": "PostgreSQL: pipeline_runs",
+        "description": "Executes SELECT against pipeline_runs table",
+        "file": "src/api/routes/pipeline_runs.py",
+        "line_start": 28,
+        "line_end": 28,
+        "input": "SQL SELECT",
+        "output": "PipelineRun rows"
+      },
+      {
+        "id": "pipeline_runs_response",
+        "type": "http_response",
+        "label": "Envelope[list[PipelineRunOut]]",
+        "description": "Returns paginated pipeline run history with stage, status, summary, error_message",
+        "file": "src/api/routes/pipeline_runs.py",
+        "line_start": 29,
+        "line_end": 32,
+        "input": "PipelineRun ORM rows",
+        "output": "HTTP 200 JSON Envelope"
+      },
+      {
+        "id": "pipeline_crawl",
+        "type": "service",
+        "label": "Crawl Stage (_run_crawl_stage)",
+        "description": "Selects due active sources, dispatches to rss_crawler or web_crawler, stores RawDocuments, records PipelineRun row",
+        "file": "src/scheduler/orchestrator.py",
+        "line_start": 84,
+        "line_end": 144,
+        "input": "AsyncSession, crawl_limit",
+        "output": "crawl_summary dict"
+      },
+      {
+        "id": "rss_crawler",
+        "type": "service",
+        "label": "RSS Crawler (crawl_rss_source)",
+        "description": "Parses RSS feed via feedparser, fetches each article via httpx, stores via fetch_and_store",
+        "file": "src/crawler/rss_crawler.py",
+        "line_start": 44,
+        "line_end": 71,
+        "input": "Source with feed_url",
+        "output": "CrawlResult"
+      },
+      {
+        "id": "web_crawler",
+        "type": "service",
+        "label": "Web Crawler (crawl_web_source)",
+        "description": "Fetches index page via httpx, extracts article links via BeautifulSoup CSS selector, fetches each article via fetch_and_store",
+        "file": "src/crawler/web_crawler.py",
+        "line_start": 36,
+        "line_end": 85,
+        "input": "Source with crawl_config selectors",
+        "output": "CrawlResult"
+      },
+      {
+        "id": "fetch_and_store",
+        "type": "service",
+        "label": "fetch_and_store (common)",
+        "description": "Deduplicates by URL hash, checks robots.txt, fetches HTML via httpx, extracts text via trafilatura, creates RawDocument row",
+        "file": "src/crawler/common.py",
+        "line_start": 57,
+        "line_end": 110,
+        "input": "URL, session, client, source",
+        "output": "FetchOutcome enum"
+      },
+      {
+        "id": "pipeline_extract",
+        "type": "service",
+        "label": "Extraction Stage (_run_extraction_stage)",
+        "description": "Queries pending RawDocuments, calls extract_document for each, records PipelineRun row",
+        "file": "src/scheduler/orchestrator.py",
+        "line_start": 147,
+        "line_end": 179,
+        "input": "AsyncSession",
+        "output": "extraction_summary dict"
+      },
+      {
+        "id": "extract_document",
+        "type": "service",
+        "label": "extract_document (pipeline)",
+        "description": "Runs deterministic keyword classifier then Anthropic LLM call, merges results by confidence, writes ExtractedFields row",
+        "file": "src/extractor/pipeline.py",
+        "line_start": 88,
+        "line_end": 180,
+        "input": "RawDocument",
+        "output": "ExtractedFields row or None"
+      },
+      {
+        "id": "anthropic_api",
+        "type": "external_service",
+        "label": "Anthropic Claude API",
+        "description": "LLM call via Anthropic SDK with tool_choice=record_incident_extraction schema",
+        "file": "src/llm/client.py",
+        "line_start": 234,
+        "line_end": 246,
+        "input": "Title + article text (max 6000 chars)",
+        "output": "LLMExtractionResult with 21 structured fields"
+      },
+      {
+        "id": "pipeline_group",
+        "type": "service",
+        "label": "Grouping Stage (_run_grouping_stage)",
+        "description": "Calls group_pending_documents, records PipelineRun row",
+        "file": "src/scheduler/orchestrator.py",
+        "line_start": 182,
+        "line_end": 189,
+        "input": "AsyncSession",
+        "output": "grouping_summary dict"
+      },
+      {
+        "id": "group_pending",
+        "type": "service",
+        "label": "group_pending_documents (normalizer)",
+        "description": "Window-based deterministic grouping of ExtractedFields into IncidentCandidate rows with threat-actor guard",
+        "file": "src/normalizer/incident_grouping.py",
+        "line_start": 63,
+        "line_end": 222,
+        "input": "ExtractedFields with victim_name and incident_type",
+        "output": "created/merged/failed counts"
+      },
+      {
+        "id": "pipeline_enrich",
+        "type": "service",
+        "label": "Enrichment Stage (_run_enrichment_stage)",
+        "description": "Calls enrich_pending_cves if enabled, records PipelineRun row",
+        "file": "src/scheduler/orchestrator.py",
+        "line_start": 193,
+        "line_end": 223,
+        "input": "AsyncSession",
+        "output": "enrichment_summary dict"
+      },
+      {
+        "id": "enrich_pending",
+        "type": "service",
+        "label": "enrich_pending_cves (service)",
+        "description": "Finds CVE IDs in IncidentCandidate.vulnerability, fetches CIRCL/FIRST/defend.network data, upserts Vulnerability rows",
+        "file": "src/enrichment/service.py",
+        "line_start": 118,
+        "line_end": 234,
+        "input": "AsyncSession",
+        "output": "enrichment stats dict"
+      },
+      {
+        "id": "circl_api",
+        "type": "external_service",
+        "label": "CIRCL CVE API",
+        "description": "GET https://cve.circl.lu/api/vulnerability/{cve_id} - CVSS, CWE, KEV, description",
+        "file": "src/enrichment/circl_client.py",
+        "line_start": 13,
+        "line_end": 186,
+        "input": "cve_id string",
+        "output": "SourceFetchResult with normalized CVSS/CWE/KEV data"
+      },
+      {
+        "id": "first_api",
+        "type": "external_service",
+        "label": "FIRST EPSS API",
+        "description": "GET https://api.first.org/data/v1/epss?cve={cve_id} - EPSS score and percentile",
+        "file": "src/enrichment/first_client.py",
+        "line_start": 8,
+        "line_end": 62,
+        "input": "cve_id string",
+        "output": "SourceFetchResult with EPSS score and percentile"
+      },
+      {
+        "id": "defend_feed",
+        "type": "external_service",
+        "label": "defend.network CVE Feed",
+        "description": "GET https://defend.network/api/v1/cves.json - bulk daily CVE feed cached in defend_network_feed table",
+        "file": "src/enrichment/defend_network_client.py",
+        "line_start": 8,
+        "line_end": 75,
+        "input": "None (bulk fetch)",
+        "output": "SourceFetchResult with dict of CVE records"
+      },
+      {
+        "id": "postgres_db",
+        "type": "database",
+        "label": "PostgreSQL (cyber_incident_intel)",
+        "description": "All persistent state: sources, raw_documents, extracted_fields, incident_candidates, incident_candidate_sources, pipeline_runs, vulnerabilities, defend_network_feed",
+        "file": "docker-compose.yml",
+        "line_start": 2,
+        "line_end": 18,
+        "input": "SQL via asyncpg/SQLAlchemy",
+        "output": "Query results"
+      }
+    ],
+    "edges": [
+      {
+        "source": "health_request",
+        "target": "health_route",
+        "relationship": "calls",
+        "evidence_level": "DIRECT",
+        "evidence": [
+          {
+            "file": "src/api/routes/health.py",
+            "line_start": 10,
+            "line_end": 13,
+            "explanation": "@router.get('/health') decorator routes to health() function"
+          }
+        ],
+        "reasoning": "Directly observed: the route decorator establishes the request->handler mapping."
+      },
+      {
+        "source": "health_route",
+        "target": "health_db_check",
+        "relationship": "queries",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/health.py",
+            "line_start": 12,
+            "line_end": 12,
+            "explanation": "await session.execute(text('SELECT 1')) is called inside the handler"
+          }
+        ],
+        "reasoning": "Statically verified: the handler body directly calls session.execute(text('SELECT 1'))."
+      },
+      {
+        "source": "health_db_check",
+        "target": "health_response",
+        "relationship": "returns_to",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/health.py",
+            "line_start": 13,
+            "line_end": 13,
+            "explanation": "return {\"status\": \"ok\", \"database\": \"ok\"} follows the DB call"
+          }
+        ],
+        "reasoning": "Statically verified: return statement follows the DB call in the same function."
+      },
+      {
+        "source": "docs_list_request",
+        "target": "docs_list_route",
+        "relationship": "calls",
+        "evidence_level": "DIRECT",
+        "evidence": [
+          {
+            "file": "src/api/routes/documents.py",
+            "line_start": 18,
+            "line_end": 18,
+            "explanation": "@router.get('') on prefix /documents routes GET /api/v1/documents to list_documents"
+          }
+        ],
+        "reasoning": "Directly observed route decorator."
+      },
+      {
+        "source": "docs_list_route",
+        "target": "docs_list_query",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/documents.py",
+            "line_start": 29,
+            "line_end": 50,
+            "explanation": "Builds select(RawDocument) statement with optional joins and filters; calls session.execute()"
+          }
+        ],
+        "reasoning": "Statically verified: the SQLAlchemy statements are built and executed within the handler."
+      },
+      {
+        "source": "docs_list_query",
+        "target": "docs_list_db",
+        "relationship": "queries",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/documents.py",
+            "line_start": 48,
+            "line_end": 50,
+            "explanation": "await session.execute(count_stmt) and await session.execute(stmt) execute against PostgreSQL"
+          }
+        ],
+        "reasoning": "Statically verified: execute() is called on the AsyncSession backed by the PostgreSQL engine."
+      },
+      {
+        "source": "docs_list_db",
+        "target": "docs_list_response",
+        "relationship": "returns_to",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/documents.py",
+            "line_start": 52,
+            "line_end": 55,
+            "explanation": "Envelope is constructed from the query results and returned"
+          }
+        ],
+        "reasoning": "Statically verified: return Envelope() follows the DB calls."
+      },
+      {
+        "source": "incidents_list_request",
+        "target": "incidents_list_route",
+        "relationship": "calls",
+        "evidence_level": "DIRECT",
+        "evidence": [
+          {
+            "file": "src/api/routes/incidents.py",
+            "line_start": 133,
+            "line_end": 133,
+            "explanation": "@router.get('') on /incidents prefix"
+          }
+        ],
+        "reasoning": "Directly observed route decorator."
+      },
+      {
+        "source": "incidents_list_route",
+        "target": "incidents_list_filters",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/incidents.py",
+            "line_start": 145,
+            "line_end": 165,
+            "explanation": "Handler builds conditional filter clauses on stmt and count_stmt"
+          }
+        ],
+        "reasoning": "Statically verified: filter building is in the handler body."
+      },
+      {
+        "source": "incidents_list_filters",
+        "target": "incidents_list_db",
+        "relationship": "queries",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/incidents.py",
+            "line_start": 167,
+            "line_end": 169,
+            "explanation": "await session.execute(count_stmt) and await session.execute(stmt) execute the queries"
+          }
+        ],
+        "reasoning": "Statically verified: session.execute called on the filtered statements."
+      },
+      {
+        "source": "incidents_list_db",
+        "target": "incidents_list_vuln",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/incidents.py",
+            "line_start": 170,
+            "line_end": 170,
+            "explanation": "vuln_by_cve = await _fetch_vuln_by_cve(session, rows) called after DB rows retrieved"
+          }
+        ],
+        "reasoning": "Statically verified: _fetch_vuln_by_cve called with the rows from the DB query."
+      },
+      {
+        "source": "incidents_list_vuln",
+        "target": "incidents_list_response",
+        "relationship": "returns_to",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/incidents.py",
+            "line_start": 172,
+            "line_end": 175,
+            "explanation": "Envelope built from _to_out(row, vuln_by_cve) for each row"
+          }
+        ],
+        "reasoning": "Statically verified: response constructed from combined DB + vuln results."
+      },
+      {
+        "source": "incident_get_request",
+        "target": "incident_get_route",
+        "relationship": "calls",
+        "evidence_level": "DIRECT",
+        "evidence": [
+          {
+            "file": "src/api/routes/incidents.py",
+            "line_start": 178,
+            "line_end": 178,
+            "explanation": "@router.get('/{incident_id}') routes to get_incident"
+          }
+        ],
+        "reasoning": "Directly observed route decorator."
+      },
+      {
+        "source": "incident_get_route",
+        "target": "incident_get_query",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/incidents.py",
+            "line_start": 180,
+            "line_end": 189,
+            "explanation": "Handler builds select with selectinload chain and executes it"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "incident_get_query",
+        "target": "incident_get_db",
+        "relationship": "queries",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/incidents.py",
+            "line_start": 188,
+            "line_end": 189,
+            "explanation": "await session.execute(stmt) against PostgreSQL"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "incident_get_db",
+        "target": "incident_get_vuln",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/incidents.py",
+            "line_start": 193,
+            "line_end": 193,
+            "explanation": "_fetch_vuln_by_cve called after the main incident query"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "incident_get_vuln",
+        "target": "incident_get_response",
+        "relationship": "returns_to",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/incidents.py",
+            "line_start": 194,
+            "line_end": 198,
+            "explanation": "IncidentCandidateDetailOut assembled and returned as Envelope"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "sources_list_request",
+        "target": "sources_list_route",
+        "relationship": "calls",
+        "evidence_level": "DIRECT",
+        "evidence": [
+          {
+            "file": "src/api/routes/sources.py",
+            "line_start": 13,
+            "line_end": 13,
+            "explanation": "@router.get('') on /sources prefix"
+          }
+        ],
+        "reasoning": "Directly observed."
+      },
+      {
+        "source": "sources_list_route",
+        "target": "sources_list_query",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/sources.py",
+            "line_start": 15,
+            "line_end": 15,
+            "explanation": "session.execute(select(Source).order_by(Source.name)) called in handler"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "sources_list_query",
+        "target": "sources_list_db",
+        "relationship": "queries",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/sources.py",
+            "line_start": 15,
+            "line_end": 15,
+            "explanation": "await session.execute() against PostgreSQL sources table"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "sources_list_db",
+        "target": "sources_list_response",
+        "relationship": "returns_to",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/sources.py",
+            "line_start": 16,
+            "line_end": 19,
+            "explanation": "Envelope returned from Source rows"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "pipeline_runs_request",
+        "target": "pipeline_runs_route",
+        "relationship": "calls",
+        "evidence_level": "DIRECT",
+        "evidence": [
+          {
+            "file": "src/api/routes/pipeline_runs.py",
+            "line_start": 13,
+            "line_end": 13,
+            "explanation": "@router.get('') on /pipeline-runs prefix"
+          }
+        ],
+        "reasoning": "Directly observed."
+      },
+      {
+        "source": "pipeline_runs_route",
+        "target": "pipeline_runs_query",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/pipeline_runs.py",
+            "line_start": 21,
+            "line_end": 28,
+            "explanation": "Builds filtered PipelineRun select statement"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "pipeline_runs_query",
+        "target": "pipeline_runs_db",
+        "relationship": "queries",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/pipeline_runs.py",
+            "line_start": 28,
+            "line_end": 28,
+            "explanation": "await session.execute(stmt)"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "pipeline_runs_db",
+        "target": "pipeline_runs_response",
+        "relationship": "returns_to",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/api/routes/pipeline_runs.py",
+            "line_start": 29,
+            "line_end": 32,
+            "explanation": "Envelope built from PipelineRun rows"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "pipeline_crawl",
+        "target": "rss_crawler",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/scheduler/orchestrator.py",
+            "line_start": 107,
+            "line_end": 107,
+            "explanation": "result = await crawl_rss_source(session, source, limit=crawl_limit) when source_type==rss_feed"
+          }
+        ],
+        "reasoning": "Statically verified: conditional dispatch directly in _run_crawl_stage."
+      },
+      {
+        "source": "pipeline_crawl",
+        "target": "web_crawler",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/scheduler/orchestrator.py",
+            "line_start": 109,
+            "line_end": 109,
+            "explanation": "result = await crawl_web_source(session, source, limit=crawl_limit) when source_type==website"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "rss_crawler",
+        "target": "fetch_and_store",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/crawler/rss_crawler.py",
+            "line_start": 58,
+            "line_end": 65,
+            "explanation": "outcome = await fetch_and_store(session, client, source, entry.link, ...)"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "web_crawler",
+        "target": "fetch_and_store",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/crawler/web_crawler.py",
+            "line_start": 80,
+            "line_end": 80,
+            "explanation": "outcome = await fetch_and_store(session, client, source, url, title_hint=title_hint)"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "fetch_and_store",
+        "target": "postgres_db",
+        "relationship": "queries",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/crawler/common.py",
+            "line_start": 75,
+            "line_end": 109,
+            "explanation": "Checks url_hash in raw_documents, then session.add(doc) + session.commit() to store new document"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "pipeline_extract",
+        "target": "extract_document",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/scheduler/orchestrator.py",
+            "line_start": 165,
+            "line_end": 165,
+            "explanation": "result = await extract_document(session, document)"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "extract_document",
+        "target": "anthropic_api",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/extractor/pipeline.py",
+            "line_start": 115,
+            "line_end": 115,
+            "explanation": "llm_result = extract_incident_fields(document.title or '', document.cleaned_text or '')"
+          }
+        ],
+        "reasoning": "Statically verified: extract_incident_fields is imported from src/llm/client.py which calls the Anthropic API."
+      },
+      {
+        "source": "extract_document",
+        "target": "postgres_db",
+        "relationship": "queries",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/extractor/pipeline.py",
+            "line_start": 158,
+            "line_end": 179,
+            "explanation": "Queries ExtractedFields by raw_document_id, then session.add/commit to write results"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "pipeline_group",
+        "target": "group_pending",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/scheduler/orchestrator.py",
+            "line_start": 184,
+            "line_end": 184,
+            "explanation": "stats = await group_pending_documents(session)"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "group_pending",
+        "target": "postgres_db",
+        "relationship": "queries",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/normalizer/incident_grouping.py",
+            "line_start": 107,
+            "line_end": 208,
+            "explanation": "Queries ExtractedFields+RawDocument, queries IncidentCandidate for matching candidates, inserts/updates IncidentCandidate and IncidentCandidateSource rows"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "pipeline_enrich",
+        "target": "enrich_pending",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/scheduler/orchestrator.py",
+            "line_start": 206,
+            "line_end": 206,
+            "explanation": "stats = await enrich_pending_cves(session)"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "enrich_pending",
+        "target": "circl_api",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/enrichment/service.py",
+            "line_start": 110,
+            "line_end": 113,
+            "explanation": "circl_result, first_result = await asyncio.gather(circl_client.fetch_cve(client, cve_id), first_client.fetch_epss(client, cve_id))"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "enrich_pending",
+        "target": "first_api",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/enrichment/service.py",
+            "line_start": 110,
+            "line_end": 113,
+            "explanation": "asyncio.gather includes first_client.fetch_epss(client, cve_id)"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "enrich_pending",
+        "target": "defend_feed",
+        "relationship": "calls",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/enrichment/service.py",
+            "line_start": 84,
+            "line_end": 94,
+            "explanation": "_get_defend_network_feed_data calls defend_network_client.fetch_feed(client) when feed is stale"
+          }
+        ],
+        "reasoning": "Statically verified."
+      },
+      {
+        "source": "enrich_pending",
+        "target": "postgres_db",
+        "relationship": "queries",
+        "evidence_level": "STATICALLY_VERIFIED",
+        "evidence": [
+          {
+            "file": "src/enrichment/service.py",
+            "line_start": 160,
+            "line_end": 196,
+            "explanation": "Queries Vulnerability by cve_id and inserts/updates Vulnerability rows; also queries DefendNetworkFeed and inserts new feed rows"
+          }
+        ],
+        "reasoning": "Statically verified."
+      }
+    ]
+  },
+  "unknowns": [
+    {
+      "topic": "Alembic migration scripts",
+      "reason": "alembic is declared as a dependency and a sync DB URL is configured, but no alembic/ directory or migration files were found in the repository. Whether migrations have been generated and run externally, or whether the schema is managed solely via Base.metadata.create_all, cannot be determined from the source."
+    },
+    {
+      "topic": "Network exposure / deployment configuration",
+      "reason": "No deployment configuration (Kubernetes manifests, systemd units, nginx/reverse-proxy config, cloud IAM policies, VPC/firewall rules) exists in the repository. Whether the API is exposed to the internet or restricted to internal networks is unknown."
+    },
+    {
+      "topic": "ASGI server startup command",
+      "reason": "No Procfile, Dockerfile, Makefile, or shell script specifying how uvicorn is invoked (host, port, workers, TLS) exists in the repository. The exact runtime configuration is unknown."
+    },
+    {
+      "topic": "Production .env configuration",
+      "reason": "The .env file is gitignored. The actual production values for ANTHROPIC_API_KEY, database_url, and other settings are not in the repository."
+    },
+    {
+      "topic": "robots.txt cache TTL",
+      "reason": "The in-memory robots.txt cache in src/crawler/robots.py has no TTL. How often the process is restarted (which would clear the cache) in production is unknown, affecting whether robots.txt policy changes are ever picked up."
+    }
+  ],
+  "files_examined": [
+    {
+      "tool": "Glob",
+      "target": "**/*"
+    },
+    {
+      "tool": "Glob",
+      "target": "**/*"
+    },
+    {
+      "tool": "Glob",
+      "target": "src/**/*"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/docker-compose.yml"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/main.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/config.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/api/routes/health.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/api/routes/documents.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/api/routes/sources.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/api/routes/incidents.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/api/routes/pipeline_runs.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/database/engine.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/database/models/base.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/database/models/raw_document.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/database/models/source.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/database/models/extracted_fields.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/database/models/incident_candidate.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/database/models/incident_candidate_source.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/database/models/vulnerability.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/database/models/pipeline_run.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/scheduler/orchestrator.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/scheduler/scheduling.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/extractor/pipeline.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/extractor/deterministic.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/llm/client.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/extractor/taxonomies.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/crawler/web_crawler.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/crawler/rss_crawler.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/crawler/common.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/crawler/robots.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/normalizer/incident_grouping.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/normalizer/company.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/enrichment/cve_detection.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/enrichment/types.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/enrichment/circl_client.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/enrichment/first_client.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/enrichment/defend_network_client.py"
+    },
+    {
+      "tool": "Glob",
+      "target": "src/enrichment/*.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/enrichment/service.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/enrichment/rate_limiter.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/database/models/defend_network_feed.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/api/schemas/common.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/api/schemas/document.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/api/schemas/incident.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/api/schemas/source.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/api/schemas/pipeline_run.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/api/schemas/extracted_fields.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/shared/hashing.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/crawler/sources/seed_data.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/src/database/models/__init__.py"
+    },
+    {
+      "tool": "Glob",
+      "target": "*.py"
+    },
+    {
+      "tool": "Glob",
+      "target": "*.toml"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/pyproject.toml"
+    },
+    {
+      "tool": "Glob",
+      "target": "scripts/**/*"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/scripts/run_pipeline.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/scripts/seed_sources.py"
+    },
+    {
+      "tool": "Glob",
+      "target": "migrations/**/*"
+    },
+    {
+      "tool": "Glob",
+      "target": "tests/**/*"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/tests/conftest.py"
+    },
+    {
+      "tool": "Read",
+      "target": "/Users/anuragmodi/Downloads/cyber-incident-intel/.gitignore"
+    }
+  ],
+  "_generated_at": "2026-08-17T09:17:56.158207+00:00",
+  "_repository_path": "/Users/anuragmodi/Downloads/cyber-incident-intel"
+}
