@@ -97,8 +97,37 @@ there is no supporting evidence at all.
 """
 
 
-async def analyze_repository(repo_path: str) -> dict[str, Any]:
+QUICK_PASS_ADDENDUM = """
+
+Time-boxed pass:
+You have a small turn budget for this run. The model does not automatically
+know to scale its ambition down for a small budget — it will keep exploring
+until the budget runs out and then have nothing valid to submit, which is
+worse than a thin-but-valid result. So: prioritize breadth over depth.
+Spend at most 2-3 Glob/Grep calls surveying overall structure, then Read
+only the handful of files that matter most (e.g. README, the main entry
+point, the dependency manifest, one or two obvious core modules). It is
+completely fine — expected, even — to leave apis, components,
+security_findings, reliability_findings, and flow_graph thin or empty if
+you don't have turns left to trace them properly; use "unknowns" for
+anything you didn't get to rather than guessing. Producing a valid,
+honest-but-shallow result within budget matters far more than being
+thorough. Never let this shrink evidence quality for what you do include —
+every claim you do make still needs the same evidence and honesty rules
+above, just cover less ground.
+"""
+
+
+async def analyze_repository(repo_path: str, max_turns: int = 40, quick: bool = False) -> dict[str, Any]:
     """Run a read-only investigation of the repository at ``repo_path``.
+
+    ``max_turns`` bounds how many tool calls the agent gets. Passing a small
+    value alone is not enough for a fast pass to succeed — empirically, the
+    model just explores until it runs out of budget and produces nothing,
+    since it doesn't know to scale down. Pass ``quick=True`` alongside a
+    small ``max_turns`` to append an explicit instruction telling it to
+    prioritize breadth over depth and accept a thin-but-valid result; the
+    evidence rules and schema themselves are never changed by this.
 
     Returns a dict matching ``ANALYSIS_JSON_SCHEMA`` in
     ``app.models.analysis``. Raises ``ValueError`` if ``repo_path`` is not a
@@ -109,36 +138,62 @@ async def analyze_repository(repo_path: str) -> dict[str, Any]:
     if not repo.is_dir():
         raise ValueError(f"repo_path is not a directory: {repo}")
 
+    # The SDK's own error text is sometimes a useless placeholder (e.g. the
+    # CLI reporting is_error=True with no "errors" list falls back to
+    # echoing its subtype, which can literally read "success"). Capturing
+    # the subprocess's stderr ourselves is the only reliable way to see
+    # what actually went wrong — the SDK deliberately doesn't surface it.
+    stderr_lines: list[str] = []
+
+    def _capture_stderr(line: str) -> None:
+        stderr_lines.append(line)
+
     options = ClaudeAgentOptions(
         model=MODEL,
         cwd=str(repo),
         tools=READ_ONLY_TOOLS,
         allowed_tools=READ_ONLY_TOOLS,
-        max_turns=40,
+        max_turns=max_turns,
         env={"CLAUDE_CODE_MAX_RETRIES": "3"},
         output_format={"type": "json_schema", "schema": ANALYSIS_JSON_SCHEMA},
+        stderr=_capture_stderr,
     )
 
     files_examined: list[dict[str, str]] = []
     result: ResultMessage | None = None
+    prompt = ANALYSIS_PROMPT + QUICK_PASS_ADDENDUM if quick else ANALYSIS_PROMPT
 
-    async for message in query(prompt=ANALYSIS_PROMPT, options=options):
-        if isinstance(message, AssistantMessage):
-            for block in message.content:
-                if isinstance(block, ToolUseBlock) and block.name in READ_ONLY_TOOLS:
-                    if _is_within_repo(_tool_target_path(block), repo):
-                        files_examined.append(_describe_tool_use(block))
-        elif isinstance(message, ResultMessage):
-            result = message
+    try:
+        async for message in query(prompt=prompt, options=options):
+            if isinstance(message, AssistantMessage):
+                for block in message.content:
+                    if isinstance(block, ToolUseBlock) and block.name in READ_ONLY_TOOLS:
+                        if _is_within_repo(_tool_target_path(block), repo):
+                            files_examined.append(_describe_tool_use(block))
+            elif isinstance(message, ResultMessage):
+                result = message
+    except Exception as exc:
+        raise RuntimeError(_diagnose(str(exc), stderr_lines)) from exc
 
     if result is None:
-        raise RuntimeError("Agent run produced no result message.")
+        raise RuntimeError(_diagnose("Agent run produced no result message.", stderr_lines))
     if result.is_error or result.structured_output is None:
-        raise RuntimeError(f"Agent run failed: {result.result or result.subtype}")
+        raise RuntimeError(
+            _diagnose(f"Agent run failed: {result.result or result.subtype}", stderr_lines)
+        )
 
     analysis = dict(result.structured_output)
     analysis["files_examined"] = files_examined
     return analysis
+
+
+def _diagnose(message: str, stderr_lines: list[str]) -> str:
+    """Append the tail of captured stderr to an error message, if any was
+    captured — the SDK's own error text is often too generic to act on."""
+    if not stderr_lines:
+        return message
+    tail = "\n".join(stderr_lines[-20:])
+    return f"{message}\n\n--- last CLI stderr output ---\n{tail}"
 
 
 def _describe_tool_use(block: ToolUseBlock) -> dict[str, str]:

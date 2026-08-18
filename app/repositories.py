@@ -48,7 +48,29 @@ GITHUB_URL_RE = re.compile(
 
 CLONE_TIMEOUT_SECONDS = 120
 
+# A repository is analyzed in two passes so the UI has something to show
+# quickly instead of a blank wait on a large repo: a fast, shallow "quick
+# scan" is persisted and made viewable as soon as it's ready, then a full
+# pass keeps running in the background and replaces it. Both passes use the
+# exact same unmodified investigator and schema — a shallow pass just means
+# fewer files read, never different or less honest evidence.
+QUICK_SCAN_MAX_TURNS = 18
+FULL_SCAN_MAX_TURNS = 40
+
 _write_lock = asyncio.Lock()
+
+# Cloning can happen freely in parallel, but the actual analyze_repository()
+# calls all share one ANTHROPIC_API_KEY — running several at once (e.g. two
+# repositories added back to back) makes both compete for the same rate
+# limit and can starve each other into very long retry-backoff loops rather
+# than actually going faster. Serializing them keeps each one's throughput
+# predictable; a later iteration could raise this once per-key rate limits
+# are actually measured instead of assumed.
+_analysis_semaphore = asyncio.Semaphore(1)
+
+# Handles for in-flight background jobs, so a stop request has something to
+# actually cancel. Never persisted — only meaningful within this process.
+_running_tasks: dict[str, asyncio.Task] = {}
 
 
 def _now() -> str:
@@ -92,12 +114,34 @@ def ensure_seed_repository() -> None:
             "analysis_path": str(existing_analysis.relative_to(BASE_DIR)),
             "status": "complete",
             "stage": "complete",
+            "partial_available": False,
             "error": None,
             "created_at": analysis.get("_generated_at") or _now(),
             "updated_at": analysis.get("_generated_at") or _now(),
         }
     )
     _save_registry(repos)
+
+
+def recover_interrupted_repositories() -> None:
+    """Background jobs are in-process asyncio tasks — a server restart (or
+    crash) abandons any in-flight clone/analysis with nothing left to ever
+    update its status, leaving it stuck showing "analyzing" forever and
+    unretryable (the in-progress check would think it's still running).
+    Call on every startup so an interrupted repository always becomes
+    retryable instead of permanently stuck.
+    """
+    repos = _load_registry()
+    changed = False
+    for r in repos:
+        if r.get("status") in _IN_PROGRESS_STATUSES:
+            r["status"] = "failed"
+            r["stage"] = "failed"
+            r["error"] = "Interrupted by a server restart. Retry to try again."
+            r["updated_at"] = _now()
+            changed = True
+    if changed:
+        _save_registry(repos)
 
 
 def list_repositories() -> list[dict[str, Any]]:
@@ -140,14 +184,34 @@ def find_by_identity(identity: str) -> dict[str, Any] | None:
 
 
 def find_retryable_by_identity(identity: str) -> dict[str, Any] | None:
-    """A failed attempt for this identity, if any, so create_and_analyze can
-    retry in place instead of accumulating dead records."""
+    """A failed or user-stopped attempt for this identity, if any, so
+    create_and_analyze can retry in place instead of accumulating dead
+    records."""
     identity = identity.lower()
     for r in _load_registry():
         if (
             r.get("source_type") == "github"
             and (r.get("name") or "").lower() == identity
-            and r.get("status") == "failed"
+            and r.get("status") in ("failed", "stopped")
+        ):
+            return r
+    return None
+
+
+_IN_PROGRESS_STATUSES = {"pending", "validating", "fetching", "analyzing"}
+
+
+def find_in_progress_by_identity(identity: str) -> dict[str, Any] | None:
+    """An already-running attempt for this identity, if any — without this,
+    submitting the same URL twice while it's still analyzing spawns a
+    second concurrent clone+analysis instead of just pointing at the one
+    already in flight."""
+    identity = identity.lower()
+    for r in _load_registry():
+        if (
+            r.get("source_type") == "github"
+            and (r.get("name") or "").lower() == identity
+            and r.get("status") in _IN_PROGRESS_STATUSES
         ):
             return r
     return None
@@ -181,12 +245,16 @@ async def create_and_analyze(url: str) -> dict[str, Any]:
     if existing is not None:
         return {"repository": existing, "already_exists": True}
 
+    in_progress = find_in_progress_by_identity(identity)
+    if in_progress is not None:
+        return {"repository": in_progress, "already_exists": True}
+
     retry_target = find_retryable_by_identity(identity)
     if retry_target is not None:
         repo_id = retry_target["id"]
         repo_dir = REPOS_DIR / repo_id
         src_dir = Path(retry_target["local_path"])
-        await _update_repo(repo_id, status="pending", stage="validating", error=None)
+        await _update_repo(repo_id, status="pending", stage="validating", error=None, partial_available=False)
         record = get_repository(repo_id)
     else:
         repo_id = f"repo_{uuid.uuid4().hex[:10]}"
@@ -201,6 +269,7 @@ async def create_and_analyze(url: str) -> dict[str, Any]:
             "analysis_path": str((repo_dir / "analysis.json").relative_to(BASE_DIR)),
             "status": "pending",
             "stage": "validating",
+            "partial_available": False,
             "error": None,
             "created_at": _now(),
             "updated_at": _now(),
@@ -210,63 +279,149 @@ async def create_and_analyze(url: str) -> dict[str, Any]:
             repos.append(record)
             _save_registry(repos)
 
-    asyncio.create_task(_run_onboarding_job(repo_id, clone_url, repo_dir, src_dir))
+    task = asyncio.create_task(_run_onboarding_job(repo_id, clone_url, repo_dir, src_dir))
+    _running_tasks[repo_id] = task
     return {"repository": record, "already_exists": False}
 
 
+def _stamp_and_save(result: dict[str, Any], src_dir: Path, analysis_path: Path, *, partial: bool) -> None:
+    result["_generated_at"] = _now()
+    result["_repository_path"] = str(src_dir)
+    result["_partial"] = partial
+    with analysis_path.open("w") as f:
+        json.dump(result, f, indent=2)
+
+
 async def _run_onboarding_job(repo_id: str, clone_url: str, repo_dir: Path, src_dir: Path) -> None:
-    """Clone (read-only, no code execution) then hand off to the unmodified
-    investigator. Every stage transition is persisted so status survives a
-    page refresh mid-run.
+    """Clone (read-only, no code execution), then run the investigator in
+    two passes. Every stage transition is persisted so status survives a
+    page refresh mid-run. Wrapped so a stop request (task.cancel()) is
+    handled explicitly rather than just abandoning the subprocess/task.
     """
+    analysis_path = repo_dir / "analysis.json"
+    active_proc: asyncio.subprocess.Process | None = None
+
     try:
-        await _update_repo(repo_id, status="fetching", stage="fetching")
-        repo_dir.mkdir(parents=True, exist_ok=True)
-        if src_dir.exists():
-            # A retry after a previous failed attempt — git clone refuses a
-            # non-empty destination, so start clean. src_dir always lives
-            # under our own generated repo_id directory, never anywhere
-            # else, so this can't remove anything outside our workspace.
-            shutil.rmtree(src_dir)
-
-        # --depth 1 bounds history size; --no-tags avoids pulling extra
-        # refs; GIT_TERMINAL_PROMPT=0 makes a private/nonexistent repo fail
-        # immediately instead of hanging on a credential prompt — this is
-        # how "public only" is enforced, since we never pass credentials.
-        # "--" stops anything in clone_url from being parsed as a flag.
-        # Nothing here executes repository-provided code: git clone only
-        # writes files to src_dir; no install/build/hook step runs, and the
-        # investigator that reads src_dir only has Read/Glob/Grep tools.
-        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
-        proc = await asyncio.create_subprocess_exec(
-            "git", "clone", "--depth", "1", "--single-branch", "--no-tags",
-            "--", clone_url, str(src_dir),
-            env=env,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
         try:
-            _, stderr = await asyncio.wait_for(proc.communicate(), timeout=CLONE_TIMEOUT_SECONDS)
-        except asyncio.TimeoutError:
-            proc.kill()
-            raise RuntimeError(f"Repository fetch timed out after {CLONE_TIMEOUT_SECONDS}s.")
-        if proc.returncode != 0:
-            raise RuntimeError(
-                "Could not fetch this repository over an unauthenticated connection. "
-                "Only public GitHub repositories are supported. "
-                f"({stderr.decode(errors='replace').strip()[:300]})"
+            await _update_repo(repo_id, status="fetching", stage="fetching")
+            repo_dir.mkdir(parents=True, exist_ok=True)
+            if src_dir.exists():
+                # A retry after a previous failed attempt — git clone refuses
+                # a non-empty destination, so start clean. src_dir always
+                # lives under our own generated repo_id directory, never
+                # anywhere else, so this can't remove anything outside our
+                # workspace.
+                shutil.rmtree(src_dir)
+
+            # --depth 1 bounds history size; --no-tags avoids pulling extra
+            # refs; GIT_TERMINAL_PROMPT=0 makes a private/nonexistent repo
+            # fail immediately instead of hanging on a credential prompt —
+            # this is how "public only" is enforced, since we never pass
+            # credentials. "--" stops anything in clone_url from being
+            # parsed as a flag. Nothing here executes repository-provided
+            # code: git clone only writes files to src_dir; no
+            # install/build/hook step runs, and the investigator that reads
+            # src_dir only has Read/Glob/Grep tools.
+            env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+            active_proc = await asyncio.create_subprocess_exec(
+                "git", "clone", "--depth", "1", "--single-branch", "--no-tags",
+                "--", clone_url, str(src_dir),
+                env=env,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
             )
+            try:
+                _, stderr = await asyncio.wait_for(active_proc.communicate(), timeout=CLONE_TIMEOUT_SECONDS)
+            except asyncio.TimeoutError:
+                active_proc.kill()
+                raise RuntimeError(f"Repository fetch timed out after {CLONE_TIMEOUT_SECONDS}s.")
+            returncode = active_proc.returncode
+            active_proc = None
+            if returncode != 0:
+                raise RuntimeError(
+                    "Could not fetch this repository over an unauthenticated connection. "
+                    "Only public GitHub repositories are supported. "
+                    f"({stderr.decode(errors='replace').strip()[:300]})"
+                )
+        except Exception as exc:  # noqa: BLE001 — surfaced to the UI, not swallowed
+            await _update_repo(repo_id, status="failed", stage="failed", error=str(exc)[:4000])
+            return
 
-        await _update_repo(repo_id, status="analyzing", stage="analyzing")
-        result = await analyze_repository(str(src_dir))
-        result["_generated_at"] = _now()
-        result["_repository_path"] = str(src_dir)
+        await _update_repo(repo_id, status="analyzing", stage="queued")
+        async with _analysis_semaphore:
+            await _update_repo(repo_id, stage="quick_scan")
+            try:
+                quick_result = await analyze_repository(str(src_dir), max_turns=QUICK_SCAN_MAX_TURNS, quick=True)
+                _stamp_and_save(quick_result, src_dir, analysis_path, partial=True)
+                await _update_repo(repo_id, stage="deep_scan", partial_available=True, quick_scan_error=None)
+            except Exception as exc:  # noqa: BLE001
+                # A failed quick pass only means no preview is available
+                # yet — the full pass below still gets its own chance, and
+                # any failure there is what actually surfaces to the user
+                # as the repository's error. Must NOT be silently absorbed
+                # though — logged and recorded so a quick-scan-only failure
+                # is still diagnosable.
+                print(f"[repositories] quick scan failed for {repo_id}: {exc}", flush=True)
+                await _update_repo(repo_id, stage="deep_scan", quick_scan_error=str(exc)[:2000])
 
-        await _update_repo(repo_id, stage="building analysis")
-        analysis_path = repo_dir / "analysis.json"
-        with analysis_path.open("w") as f:
-            json.dump(result, f, indent=2)
+            try:
+                full_result = await analyze_repository(str(src_dir), max_turns=FULL_SCAN_MAX_TURNS)
+                _stamp_and_save(full_result, src_dir, analysis_path, partial=False)
+                await _update_repo(repo_id, status="complete", stage="complete", error=None, partial_available=False)
+            except Exception as exc:  # noqa: BLE001 — surfaced to the UI, not swallowed
+                # If the quick pass succeeded, its result is still on disk
+                # and still servable — only the status/error reflect that
+                # the deep pass failed.
+                await _update_repo(repo_id, status="failed", stage="failed", error=str(exc)[:4000])
+    except asyncio.CancelledError:
+        # A stop request. Kill a still-running clone subprocess explicitly —
+        # cancelling our own await doesn't automatically kill the OS
+        # process, it would otherwise keep running as an orphan.
+        if active_proc is not None and active_proc.returncode is None:
+            active_proc.kill()
+        await _update_repo(repo_id, status="stopped", stage="stopped", error="Stopped by user.")
+        raise
+    finally:
+        _running_tasks.pop(repo_id, None)
 
-        await _update_repo(repo_id, status="complete", stage="complete", error=None)
-    except Exception as exc:  # noqa: BLE001 — surfaced to the UI, not swallowed
-        await _update_repo(repo_id, status="failed", stage="failed", error=str(exc)[:500])
+
+async def stop_repository(repo_id: str) -> dict[str, Any] | None:
+    """Cancel a running analysis. Returns the repository's updated record,
+    or None if nothing was actually running for it (a stale UI click, or it
+    already finished on its own).
+    """
+    task = _running_tasks.get(repo_id)
+    if task is None or task.done():
+        return None
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass  # expected — this is our own cancellation propagating back
+    return get_repository(repo_id)
+
+
+async def delete_repository(repo_id: str) -> bool:
+    """Remove a repository and its analysis entirely. Stops any in-flight
+    analysis first so files aren't deleted out from under it. Raises
+    ValueError for the built-in local sample repository, which isn't
+    something a user "added" and shouldn't be removable from here — its
+    analysis file (output/analysis.json) is checked into the project.
+    Returns False if the repository didn't exist.
+    """
+    repo = get_repository(repo_id)
+    if repo is None:
+        return False
+    if repo.get("source_type") == "local":
+        raise ValueError("The built-in sample repository can't be removed.")
+
+    await stop_repository(repo_id)
+
+    async with _write_lock:
+        repos = [r for r in _load_registry() if r["id"] != repo_id]
+        _save_registry(repos)
+
+    repo_dir = REPOS_DIR / repo_id
+    if repo_dir.exists():
+        shutil.rmtree(repo_dir, ignore_errors=True)
+    return True

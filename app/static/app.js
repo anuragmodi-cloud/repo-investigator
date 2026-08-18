@@ -1165,9 +1165,14 @@ let selectedRepoId = null;
 let repoPollHandle = null;
 
 const NON_TERMINAL_STATUSES = new Set(["pending", "validating", "fetching", "analyzing"]);
+const ERROR_LIKE_STATUSES = new Set(["failed", "stopped"]);
+function isErrorLike(status) {
+  return ERROR_LIKE_STATUSES.has(status);
+}
 
 function statusDotClass(status) {
   if (status === "failed") return "repo-item-dot--failed";
+  if (status === "stopped") return "repo-item-dot--stopped";
   if (NON_TERMINAL_STATUSES.has(status)) return "repo-item-dot--busy";
   return "";
 }
@@ -1176,18 +1181,57 @@ function renderRepoList() {
   const wrap = document.getElementById("repo-list");
   wrap.innerHTML = "";
   repositories.forEach((r) => {
-    const item = el("button", { class: "repo-item" + (r.id === selectedRepoId ? " is-selected" : "") }, [
-      el("span", { class: "repo-item-dot " + statusDotClass(r.status) }),
-      el("div", { class: "repo-item-text" }, [
-        el("div", { class: "repo-item-name" }, [r.name]),
-        el("div", { class: "repo-item-meta" }, [
-          r.source_type === "github" ? "GitHub · " + r.status : r.status,
+    const item = el(
+      "div",
+      { class: "repo-item" + (r.id === selectedRepoId ? " is-selected" : ""), tabindex: "0", role: "button" },
+      [
+        el("span", { class: "repo-item-dot " + statusDotClass(r.status) }),
+        el("div", { class: "repo-item-text" }, [
+          el("div", { class: "repo-item-name" }, [r.name]),
+          el("div", { class: "repo-item-meta" }, [
+            r.source_type === "github" ? "GitHub · " + r.status : r.status,
+          ]),
         ]),
-      ]),
-    ]);
+      ]
+    );
+
+    const actions = el("div", { class: "repo-item-actions" });
+    if (NON_TERMINAL_STATUSES.has(r.status)) {
+      const stopBtn = el("button", { class: "repo-item-action", title: "Stop analysis", "aria-label": "Stop analysis" }, ["■"]);
+      stopBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        stopRepositoryAnalysis(r.id);
+      });
+      actions.appendChild(stopBtn);
+    }
+    if (r.source_type !== "local") {
+      const removeBtn = el("button", { class: "repo-item-action repo-item-action--danger", title: "Remove repository", "aria-label": "Remove repository" }, ["✕"]);
+      removeBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        openRemoveConfirm(r);
+      });
+      actions.appendChild(removeBtn);
+    }
+    item.appendChild(actions);
+
     item.addEventListener("click", () => selectRepository(r.id));
+    item.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") selectRepository(r.id);
+    });
     wrap.appendChild(item);
   });
+}
+
+async function stopRepositoryAnalysis(repoId) {
+  try {
+    await fetch(`/api/repositories/${repoId}/stop`, { method: "POST" });
+  } catch (err) {
+    console.error("Failed to stop analysis:", err);
+  }
+  await refreshRepoList();
+  if (selectedRepoId === repoId) {
+    await pollRepositoryProgress(repoId);
+  }
 }
 
 async function refreshRepoList() {
@@ -1204,37 +1248,149 @@ async function refreshRepoList() {
   return repositories;
 }
 
+let repoDetailPollHandle = null;
+let loadedAnalysisTimestamp = null;
+
+const STAGE_LABELS = {
+  validating: "Validating…",
+  fetching: "Fetching repository…",
+  quick_scan: "Running a quick first pass…",
+  deep_scan: "Running the full analysis in the background…",
+};
+
+function renderAnalysisBanner(repo, analysis) {
+  const banner = document.getElementById("analysis-banner");
+  banner.innerHTML = "";
+  banner.className = "analysis-banner";
+
+  if (isErrorLike(repo.status)) {
+    const verb = repo.status === "stopped" ? "stopped" : "failed";
+    banner.classList.add("analysis-banner--failed");
+    banner.appendChild(
+      el("span", {}, [
+        analysis && analysis._partial
+          ? `Full analysis ${verb} after this quick preview completed: ${repo.error || "unknown reason"}`
+          : `Analysis ${verb}: ${repo.error || "unknown reason"}`,
+      ])
+    );
+    banner.hidden = false;
+    return;
+  }
+
+  if (analysis && analysis._partial) {
+    banner.classList.add("analysis-banner--progress");
+    banner.appendChild(el("span", { class: "analysis-banner-dot" }));
+    banner.appendChild(
+      el("span", {}, [
+        `Showing a quick preliminary scan — ${STAGE_LABELS[repo.stage] || "full analysis is still running"} It'll update here automatically when ready.`,
+      ])
+    );
+    banner.hidden = false;
+    return;
+  }
+
+  banner.hidden = true;
+}
+
 async function selectRepository(repoId) {
   const repo = repositories.find((r) => r.id === repoId);
   if (!repo) return;
   selectedRepoId = repoId;
   localStorage.setItem("repoInvestigator.selectedRepoId", repoId);
   renderRepoList();
-
   document.getElementById("repo-name").textContent = repo.name;
 
-  if (repo.status !== "complete") {
-    setStatus(NON_TERMINAL_STATUSES.has(repo.status) ? null : "error", statusLabelFor(repo));
+  if (repoDetailPollHandle) {
+    clearInterval(repoDetailPollHandle);
+    repoDetailPollHandle = null;
+  }
+  loadedAnalysisTimestamp = null;
+
+  await loadAndRenderCurrent(repo);
+
+  if (NON_TERMINAL_STATUSES.has(repo.status)) {
+    repoDetailPollHandle = setInterval(() => pollRepositoryProgress(repoId), 5000);
+  }
+}
+
+async function loadAndRenderCurrent(repo) {
+  let analysis = null;
+  try {
+    const res = await fetch(`/api/repositories/${repo.id}/analysis`);
+    if (res.ok) analysis = await res.json();
+  } catch (err) {
+    console.error("Failed to load repository analysis:", err);
+  }
+
+  if (analysis) {
+    loadedAnalysisTimestamp = analysis._generated_at || null;
+    setStatus(isErrorLike(repo.status) ? "error" : "ok", statusLabelFor(repo));
+    renderAll(analysis);
+    renderAnalysisBanner(repo, analysis);
+  } else {
+    setStatus(isErrorLike(repo.status) ? "error" : null, statusLabelFor(repo));
     document.getElementById("system-summary").innerHTML = "";
     document.getElementById("system-summary").appendChild(
       el("div", { class: "empty-note" }, [
-        repo.status === "failed"
-          ? `Analysis failed: ${repo.error || "unknown error"}`
+        isErrorLike(repo.status)
+          ? `Analysis ${repo.status === "stopped" ? "stopped" : "failed"}: ${repo.error || "unknown reason"}`
           : `Analysis in progress (${repo.stage || repo.status})…`,
       ])
     );
+    renderAnalysisBanner(repo, null);
+  }
+}
+
+async function pollRepositoryProgress(repoId) {
+  if (selectedRepoId !== repoId) {
+    clearInterval(repoDetailPollHandle);
+    repoDetailPollHandle = null;
     return;
   }
+  const res = await fetch(`/api/repositories/${repoId}`);
+  const freshRepo = await res.json();
+  const idx = repositories.findIndex((r) => r.id === repoId);
+  if (idx !== -1) repositories[idx] = freshRepo;
+  renderRepoList();
 
-  setStatus(null, "Loading…");
+  const stillGoing = NON_TERMINAL_STATUSES.has(freshRepo.status);
+  if (!stillGoing) {
+    clearInterval(repoDetailPollHandle);
+    repoDetailPollHandle = null;
+  }
+
   try {
-    const res = await fetch(`/api/repositories/${repoId}/analysis`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const analysis = await res.json();
-    renderAll(analysis);
+    const aRes = await fetch(`/api/repositories/${repoId}/analysis`);
+    if (aRes.ok) {
+      const analysis = await aRes.json();
+      if (analysis._generated_at !== loadedAnalysisTimestamp) {
+        // A newer analysis landed (quick scan finished, or quick scan was
+        // just replaced by the full pass) — swap it in without waiting for
+        // the user to do anything.
+        loadedAnalysisTimestamp = analysis._generated_at || null;
+        setStatus(isErrorLike(freshRepo.status) ? "error" : "ok", statusLabelFor(freshRepo));
+        renderAll(analysis);
+        renderAnalysisBanner(freshRepo, analysis);
+        return;
+      }
+    }
   } catch (err) {
-    setStatus("error", "Failed to load analysis");
-    console.error("Failed to load repository analysis:", err);
+    console.error("Failed to poll repository analysis:", err);
+  }
+
+  // No new analysis content yet — still update status text/banner so a
+  // failure (with no partial ever having completed) reaches the user.
+  renderAnalysisBanner(freshRepo, loadedAnalysisTimestamp ? { _partial: true } : null);
+  if (!loadedAnalysisTimestamp) {
+    setStatus(isErrorLike(freshRepo.status) ? "error" : null, statusLabelFor(freshRepo));
+    if (isErrorLike(freshRepo.status)) {
+      document.getElementById("system-summary").innerHTML = "";
+      document.getElementById("system-summary").appendChild(
+        el("div", { class: "empty-note" }, [
+          `Analysis ${freshRepo.status === "stopped" ? "stopped" : "failed"}: ${freshRepo.error || "unknown reason"}`,
+        ])
+      );
+    }
   }
 }
 
@@ -1243,11 +1399,68 @@ function statusLabelFor(repo) {
     pending: "Queued…",
     validating: "Validating…",
     fetching: "Fetching repository…",
-    analyzing: "Analyzing…",
+    analyzing: STAGE_LABELS[repo.stage] || "Analyzing…",
     failed: "Analysis failed",
+    stopped: "Analysis stopped",
   };
   return labels[repo.status] || repo.status;
 }
+
+// ---------------------------------------------------------------------
+// Remove Repository confirmation
+// ---------------------------------------------------------------------
+
+const removeRepoOverlay = document.getElementById("remove-repo-overlay");
+const removeRepoMessage = document.getElementById("remove-repo-message");
+let removeRepoTarget = null;
+
+function openRemoveConfirm(repo) {
+  removeRepoTarget = repo;
+  removeRepoMessage.textContent = `Remove the analysis for "${repo.name}"? This deletes its cloned source and analysis data and cannot be undone.`;
+  removeRepoOverlay.hidden = false;
+}
+
+document.getElementById("remove-repo-close").addEventListener("click", () => {
+  removeRepoOverlay.hidden = true;
+});
+document.getElementById("remove-repo-cancel").addEventListener("click", () => {
+  removeRepoOverlay.hidden = true;
+});
+removeRepoOverlay.addEventListener("click", (ev) => {
+  if (ev.target === removeRepoOverlay) removeRepoOverlay.hidden = true;
+});
+
+document.getElementById("remove-repo-confirm").addEventListener("click", async () => {
+  if (!removeRepoTarget) return;
+  const repoId = removeRepoTarget.id;
+  const wasSelected = selectedRepoId === repoId;
+  removeRepoOverlay.hidden = true;
+  try {
+    const res = await fetch(`/api/repositories/${repoId}`, { method: "DELETE" });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      console.error("Failed to remove repository:", data.detail || res.status);
+      return;
+    }
+  } catch (err) {
+    console.error("Failed to remove repository:", err);
+    return;
+  }
+  removeRepoTarget = null;
+  await refreshRepoList();
+  if (wasSelected) {
+    if (repoDetailPollHandle) {
+      clearInterval(repoDetailPollHandle);
+      repoDetailPollHandle = null;
+    }
+    if (repositories.length > 0) {
+      await selectRepository(repositories[0].id);
+    } else {
+      selectedRepoId = null;
+      setStatus("error", "No repositories available");
+    }
+  }
+});
 
 // ---------------------------------------------------------------------
 // Add Repository modal
@@ -1278,7 +1491,7 @@ const ADD_REPO_STAGES = ["validating", "fetching", "analyzing", "complete"];
 function renderAddRepoProgress(repo) {
   addRepoProgress.hidden = false;
   addRepoProgress.innerHTML = "";
-  if (repo.status === "failed") {
+  if (isErrorLike(repo.status)) {
     addRepoError.hidden = false;
     addRepoError.textContent = repo.error || "Analysis failed.";
     return;
@@ -1338,7 +1551,7 @@ document.getElementById("add-repo-submit").addEventListener("click", async () =>
     const res = await fetch(`/api/repositories/${repoId}`);
     const repo = await res.json();
     renderAddRepoProgress(repo);
-    if (repo.status === "complete" || repo.status === "failed") {
+    if (repo.status === "complete" || isErrorLike(repo.status)) {
       clearInterval(poll);
       await refreshRepoList();
       if (repo.status === "complete") {

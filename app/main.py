@@ -27,6 +27,7 @@ app = FastAPI(title="Repo Investigator")
 @app.on_event("startup")
 def _startup() -> None:
     repositories.ensure_seed_repository()
+    repositories.recover_interrupted_repositories()
 
 
 @app.get("/api/analysis")
@@ -78,19 +79,52 @@ def get_repository(repo_id: str) -> dict:
     return repo
 
 
-@app.get("/api/repositories/{repo_id}/analysis")
-def get_repository_analysis(repo_id: str) -> dict:
+@app.post("/api/repositories/{repo_id}/stop")
+async def stop_repository(repo_id: str) -> dict:
+    """Hard-stop a running analysis. Kills the clone subprocess if it was
+    still fetching, cancels the in-process analysis task otherwise, and
+    marks the repository "stopped" (retryable, distinct from "failed")."""
     repo = repositories.get_repository(repo_id)
     if repo is None:
         raise HTTPException(status_code=404, detail="Repository not found.")
-    if repo["status"] != "complete":
-        raise HTTPException(
-            status_code=409,
-            detail=f"Analysis not yet complete (status: {repo['status']}).",
-        )
+    updated = await repositories.stop_repository(repo_id)
+    if updated is None:
+        raise HTTPException(status_code=409, detail="Nothing is currently running for this repository.")
+    return updated
+
+
+@app.delete("/api/repositories/{repo_id}")
+async def delete_repository(repo_id: str) -> dict:
+    """Remove a repository and its analysis entirely. Stops any in-flight
+    analysis first. The built-in local sample repository can't be removed
+    this way."""
+    try:
+        removed = await repositories.delete_repository(repo_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not removed:
+        raise HTTPException(status_code=404, detail="Repository not found.")
+    return {"removed": True}
+
+
+@app.get("/api/repositories/{repo_id}/analysis")
+def get_repository_analysis(repo_id: str) -> dict:
+    """Serve whatever analysis exists on disk for this repository, whether
+    that's the full result or a quick-scan preview written while the deep
+    pass is still running — the JSON itself carries "_partial" so the
+    frontend can show that state honestly. Only a repository with no
+    analysis on disk at all (nothing written yet, or a failure before the
+    quick pass finished) 404s.
+    """
+    repo = repositories.get_repository(repo_id)
+    if repo is None:
+        raise HTTPException(status_code=404, detail="Repository not found.")
     analysis = repositories.get_analysis_for(repo)
     if analysis is None:
-        raise HTTPException(status_code=404, detail="Analysis file missing for this repository.")
+        raise HTTPException(
+            status_code=409,
+            detail=f"No analysis available yet (status: {repo['status']}).",
+        )
     return analysis
 
 

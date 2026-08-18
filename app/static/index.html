@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Repo Investigator</title>
-<link rel="stylesheet" href="/static/styles.css?v=iter4c" />
+<link rel="stylesheet" href="/static/styles.css?v=iter6" />
 </head>
 <body>
 <div class="app-shell">
@@ -69,6 +69,8 @@
         <span class="topbar-meta" id="analysis-timestamp"></span>
       </div>
     </header>
+
+    <div class="analysis-banner" id="analysis-banner" hidden></div>
 
     <div class="view-body" id="app-root">
 
@@ -257,9 +259,25 @@
     </div>
   </div>
 
+  <div class="modal-overlay" id="remove-repo-overlay" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <span>Remove Repository</span>
+        <button class="inspector-close" id="remove-repo-close" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="remove-repo-message" style="margin:0 0 14px; font-size:13px; line-height:1.5;"></p>
+        <div style="display:flex; gap:10px; justify-content:flex-end;">
+          <button class="repo-add-btn" id="remove-repo-cancel" style="width:auto; border-style:solid;">Cancel</button>
+          <button class="posture-link" id="remove-repo-confirm" style="color:var(--sev-critical)">Remove analysis</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
 </div>
 
-<script src="/static/model.js?v=iter4c"></script>
-<script src="/static/app.js?v=iter4c"></script>
+<script src="/static/model.js?v=iter6"></script>
+<script src="/static/app.js?v=iter6"></script>
 </body>
 </html>

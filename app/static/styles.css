@@ -164,7 +164,33 @@ button { font-family: inherit; }
 .repo-item.is-selected .repo-item-dot { background: var(--accent); }
 .repo-item-dot--busy { background: #d97706 !important; animation: pulse-dot 1.2s ease-in-out infinite; }
 .repo-item-dot--failed { background: #dc2626 !important; }
+.repo-item-dot--stopped { background: #6b7594 !important; }
 @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+.repo-item-actions {
+  display: none;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.repo-item:hover .repo-item-actions,
+.repo-item:focus-within .repo-item-actions { display: flex; }
+
+.repo-item-action {
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #8b93a1;
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.repo-item-action:hover { background: #232d45; color: var(--navy-text-strong); }
+.repo-item-action--danger:hover { background: rgba(220, 38, 38, 0.25); color: #fca5a5; }
 
 .repo-item-text { min-width: 0; flex: 1; }
 .repo-item-name {
@@ -390,6 +416,30 @@ button.nav-item:hover {
   color: var(--sev-critical);
   border-color: #fecaca;
 }
+
+/* ---------- Analysis progress banner ---------- */
+
+.analysis-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 20px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.analysis-banner[hidden] { display: none; }
+.analysis-banner--progress { background: var(--accent-bg); color: var(--accent-dark); }
+.analysis-banner--failed { background: var(--sev-critical-bg); color: var(--sev-critical); }
+
+.analysis-banner-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+  animation: pulse-dot 1.2s ease-in-out infinite;
+}
+.analysis-banner--failed .analysis-banner-dot { animation: none; }
 
 /* ---------- View body / scroll area ---------- */
 
